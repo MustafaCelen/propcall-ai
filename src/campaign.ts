@@ -36,6 +36,15 @@ export type { PauseReason } from './campaigns';
 
 export type { CampaignContact } from './campaigns';
 
+// YALNIZCA test ortamı için: tekrar arama koruması (aynı numara aynı gün içinde
+// "görüşüldü" ise yeni kampanyada atlanır) UAT'de aynı test numarasının gün içinde
+// senaryo senaryo tekrar aranmasını engeller. Staging'de DISABLE_DUPLICATE_CALL_PROTECTION=1
+// ile kapatılır; prod'da bu değişken ASLA tanımlanmamalı (müşteri iki kez aranır).
+const DUPLICATE_PROTECTION_DISABLED = process.env.DISABLE_DUPLICATE_CALL_PROTECTION === '1';
+if (DUPLICATE_PROTECTION_DISABLED) {
+  console.warn('[Campaign] DİKKAT: DISABLE_DUPLICATE_CALL_PROTECTION=1 — tekrar arama koruması KAPALI (yalnızca test ortamında olmalı)');
+}
+
 // ─── Tipler ──────────────────────────────────────────────────────────────────
 
 interface CampaignEngineEntry {
@@ -1445,7 +1454,9 @@ async function fillQueueInner(entry: CampaignEngineEntry): Promise<void> {
     // sırasında kaybolan webhook yazımı), bu kişiyi koruma penceresi içinde GERÇEKTEN
     // aramadığımızı arama başlatmadan hemen önce, DIŞARIDAN (calls tablosundan)
     // bağımsızca doğrula. Aksi halde aynı kişi ikinci kez, gereksiz maliyetle aranabilir.
-    const already: BestCallInfo | null = await findRecentCallForPhone(entry.userId, c.phone, protectionWindowStart);
+    const already: BestCallInfo | null = DUPLICATE_PROTECTION_DISABLED
+      ? null
+      : await findRecentCallForPhone(entry.userId, c.phone, protectionWindowStart);
     if (already) {
       const mappedStatus = callStatusToTurkish(already.status) as CampaignContact['status'];
       if (already.summary) c.result = already.summary;
