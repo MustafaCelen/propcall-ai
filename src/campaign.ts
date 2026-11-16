@@ -1505,6 +1505,11 @@ async function callContact(entry: CampaignEngineEntry, idx: number): Promise<voi
   // temizlenmezse danışman devam eden bir aramanın üzerinde eski hatayı görür.
   c.failureReason = undefined;
   c.skipReason    = undefined;
+  // Önceki denemenin süresi de (örn. 41 sn çalma) bu yeni aramaya ait değil —
+  // applyOutcome "büyük olanı tut" kuralı aynı aramanın iki webhook'u içindir,
+  // sıfırlanmazsa tekrar aramadaki gerçek konuşma süresi (24 sn) eski çalma
+  // süresinin altında kalır ve tabloda yanlış süre görünür (UAT bulgu 9).
+  c.duration      = undefined;
   c.skipResumable = undefined;
   c.lastOutcome   = undefined;
 
