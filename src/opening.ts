@@ -109,8 +109,32 @@ export function resolveWaitForGreeting(scenario: Scenario | null | undefined, op
 // Tek giriş noktası — kampanya ve tekil arama aynı yolu kullanır.
 export function buildCallPrompt(scenario: Scenario | null | undefined, opening: OpeningVariant | null): string | undefined {
   if (!scenario?.systemPrompt) return undefined;
-  const withOpening = opening ? applyOpeningVariant(scenario.systemPrompt, opening, scenario) : scenario.systemPrompt;
+  // Kapanış kuralı senaryonun önüne, açılış bloğu ise onun da önüne gelir (açılış
+  // bloğu "ilk cümlen AYNEN bu" dediği için en başta kalmalı).
+  const withEndCall = ensureEndCallRule(scenario.systemPrompt);
+  const withOpening = opening ? applyOpeningVariant(withEndCall, opening, scenario) : withEndCall;
   return applyNameRules(withOpening, scenario);
+}
+
+// ─── Kapanış = endCall kuralı ────────────────────────────────────────────────
+// UAT bulgu 10 (2026-11-16): Vapi'nin endCallPhrases eşleşmesi kısa kapanışta
+// ("Anlıyorum, iyi günler.") tetiklendi, uzun kapanışta ("Teşekkürler, danışmanlarımız
+// en kısa sürede sizi arayacak. İyi günler.") tetiklenmedi; model de endCall aracını
+// çağırmayınca arama 10 sn sessizlik aşımıyla kapandı — o 10 sn danışmana faturalanır
+// (55 sn konuşma + 10 sn bekleme = 2 dk). Çözüm: her aramada prompt'a endCall kuralı
+// eklenir; senaryo metninde "endCall" zaten geçiyorsa dokunulmaz. Prompt'un SONUNA
+// değil BAŞINA konur (modeller başı güçlü ağırlıklandırır) — açılış bloğundan sonra.
+export const END_CALL_RULE_BLOCK = `[Kapanış — ZORUNLU, her senaryoda geçerli]
+Senaryodaki "DERHAL kes" / "aramayı bitir" ifadeleri şu demektir: kapanış cümlesini
+söyledikten hemen sonra endCall fonksiyonunu çağır. Karşı taraf "iyi günler", "tamam"
+vb. dese bile cevap verme, yeni cümle kurma; sadece endCall çağır. Kapanıştan sonra
+sessizce beklemek YASAK — beklenen her saniye müşteriye faturalanır.`;
+
+const END_CALL_RE = /endCall/;
+
+export function ensureEndCallRule(systemPrompt: string): string {
+  if (END_CALL_RE.test(systemPrompt)) return systemPrompt;
+  return END_CALL_RULE_BLOCK + '\n\n' + systemPrompt;
 }
 
 // Prompt'un BAŞINA eklenir — modeller prompt'un başını ortasından daha güçlü
