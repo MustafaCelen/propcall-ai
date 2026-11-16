@@ -188,6 +188,7 @@ Kayıt: `docs/BULGULAR_LANSMAN.md` (tarih, sınıf, ekran, adımlar, beklenen/ge
 
 - [x] `CALL_MINUTE_RATE_TRY` iş kararıyla aynı (10 TL, doğrulandı 2026-11-13); Kullanım Koşulları tutar içermiyor, çelişki yok.
 - [ ] Test hesapları ve "E2E" artıkları prod'da yok (2026-11-12 temizliği doğrulanır).
+- [ ] Prod'da `DISABLE_DUPLICATE_CALL_PROTECTION` değişkeni TANIMLI DEĞİL (yalnızca staging UAT için, bkz. bulgu 8); prod açılış logunda "tekrar arama koruması KAPALI" uyarısı görünmüyor.
 - [ ] Railway: prod Postgres otomatik yedek açık, son yedek tarihi görülür; healthcheck + ON_FAILURE restart aktif.
 - [ ] Özel alan adı + SSL (şu an railway.app alt alanı; danışmanlara verilecek adres netleşsin).
 - [ ] Vapi: hesap başına 10 hat sınırı biliniyor; cüzdan bakiyesi alarmı (Vapi tarafında) açık; şirket hesabına geçiş planı (bireysel anahtarlı eski kullanıcılar).
