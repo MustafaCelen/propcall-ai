@@ -1492,6 +1492,12 @@ async function fillQueueInner(entry: CampaignEngineEntry): Promise<void> {
   if (reconciledAny) {
     await persistContacts(entry);
     broadcastFn(entry.userId, 'campaign-update', toSnapshot(entry));
+    // Bütün kişiler hiç aranmadan (ret listesi / tekrar arama koruması) sonuçlandıysa
+    // kampanya BURADA bitmeli. Tamamlanma kontrolü önceden yalnızca bir arama
+    // sonuçlandığında (webhook / tickOne uzlaştırması) yapılıyordu; hiç arama
+    // başlamayan kampanya her tick'te boşa dönüp sonsuza kadar "çalışıyor" kalıyor,
+    // bakiye düşünce de sahte bir "kredi tükendi" duraklaması üretiyordu (UAT bulgu 14).
+    if (entry.running && !entry.paused && isDone(entry)) await onCampaignComplete(entry);
   }
 }
 
