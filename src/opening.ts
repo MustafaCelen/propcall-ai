@@ -111,9 +111,35 @@ export function buildCallPrompt(scenario: Scenario | null | undefined, opening: 
   if (!scenario?.systemPrompt) return undefined;
   // Kapanış kuralı senaryonun önüne, açılış bloğu ise onun da önüne gelir (açılış
   // bloğu "ilk cümlen AYNEN bu" dediği için en başta kalmalı).
-  const withEndCall = ensureEndCallRule(scenario.systemPrompt);
-  const withOpening = opening ? applyOpeningVariant(withEndCall, opening, scenario) : withEndCall;
+  const withRules = ensureEndCallRule(ensureCompanyInfo(scenario.systemPrompt));
+  const withOpening = opening ? applyOpeningVariant(withRules, opening, scenario) : withRules;
   return applyNameRules(withOpening, scenario);
+}
+
+// ─── Şirket bilgisi / değer bildirimi ────────────────────────────────────────
+// UAT bulgu 12 (2026-11-17): müşteri "firmanız kim, kaç kişisiniz" diye sorunca
+// asistan üç kez "Bilgim dahilinde değil" dedi — gerçek müşteri orada kapatır.
+// Mustafa'nın kararı: KW Platin Karma değer bildirimi TÜM senaryolara otomatik
+// gömülür (DNC bloğu gibi). Metin scripts/create-maanaa-scenario.js'teki, Mustafa'nın
+// yazdığı "[Keller Williams Platin & Karma Kimdir]" bloğundan türetildi; rakamlar
+// kelimeyle (TTS). Senaryo metninde zaten bir şirket bloğu varsa dokunulmaz.
+export const COMPANY_INFO_BLOCK = `[Şirket Bilgisi — Keller Williams Platin Karma, her senaryoda geçerli]
+- Keller Williams, dünyanın en büyük gayrimenkul markalarından biridir.
+- Platin Karma, altı yüz elliyi aşkın danışmanıyla Türkiye'nin ve Avrupa'nın en büyük
+  emlak ofisidir; İstanbul merkezlidir.
+- Konut, ticari ve proje satışı ile kiralamada uzmandır; mülkünüzü doğru fiyatla,
+  geniş danışman ağı ve güçlü pazarlamayla daha hızlı satmanıza yardımcı olur.
+- Müşteri "kimsiniz, hangi firma, kaç kişisiniz, ne iş yapıyorsunuz, neden sizi seçeyim"
+  gibi bir şey sorarsa bu bilgiden EN FAZLA iki kısa cümle söyle, sonra kaldığın adıma dön.
+  Bu sorulara "Bilgim dahilinde değil" DEME.
+- Komisyon, fiyat, ücret sorulursa rakam verme: "Bu detayı danışmanımız sizinle paylaşır" de.
+- Yapay zeka olup olmadığın sorulursa "Platin Karma'nın yapay zeka asistanıyım" de.`;
+
+const COMPANY_INFO_RE = /\[Şirket Bilgisi|Kimdir\]/;
+
+export function ensureCompanyInfo(systemPrompt: string): string {
+  if (COMPANY_INFO_RE.test(systemPrompt)) return systemPrompt;
+  return COMPANY_INFO_BLOCK + '\n\n' + systemPrompt;
 }
 
 // ─── Kapanış = endCall kuralı ────────────────────────────────────────────────

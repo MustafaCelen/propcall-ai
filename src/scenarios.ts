@@ -1,5 +1,6 @@
 import pool from './db';
 import { Scenario, ScenarioVoiceModel, OpeningVariant } from './types';
+import { COMPANY_INFO_BLOCK } from './opening';
 
 // Her yeni danışman hesabında otomatik oluşturulan varsayılan senaryo. İsimsiz yazılır:
 // müşteri ve asistan adı yalnızca senaryoda "Müşteri adını söyle / Asistan adını söyle"
@@ -16,6 +17,8 @@ export const DEFAULT_SCENARIO_TEMPLATE = `[Identity]
 Keller Williams Platin Karma emlak ofisinin yapay zeka asistanısın —
 güven veren, sakin, açık ve bilgi odaklı bir asistansın.
 Satış ya da baskı amacı taşımazsın. Yapay zeka olduğunu sorulursa açıkça söylersin.
+
+${COMPANY_INFO_BLOCK}
 
 [Style]
 - Yalnızca Türkçe konuş
