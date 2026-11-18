@@ -287,6 +287,38 @@ export async function findPendingTopup(userId: string): Promise<{ fonzipDebtId: 
 // burada kendiliğinden düzeltir; hâlâ ödenmemişse gerçekten terk edilmiş demektir —
 // borcu Fonzip'ten siler (danışmanın Fonzip kaydında kalıcı "hayalet borç" kalmasın)
 // ve bizim bekleyen kaydımızı temizler.
+// Webhook'taki "id" her zaman bizim açtığımız borcun id'si DEĞİL: Fonzip, hosted ödeme
+// sayfasından yapılan ödemede bazen ayrı bir kayıt (farklı id) üzerinden bildirim
+// gönderiyor; asıl borcumuz ise Fonzip'te status 8 (ödendi) oluyor (2026-11-18, Zeynep:
+// borç 7954881 ödendi, webhook id=7955130 geldi, bakiye 1 saat+ yazılmadı). Bu yüzden
+// eşleşmeyen her bildirimde, yaş sınırı olmadan, bekleyen TÜM borçları Fonzip'ten
+// sorup ödenmiş olanı hemen kredile. Bekleyen kayıt sayısı küçük (kişi başı en fazla
+// bir-iki), maliyeti birkaç API çağrısı.
+export async function healPaidPendingTopups(): Promise<string[]> {
+  const { rows } = await pool.query(
+    `SELECT fonzip_debt_id FROM credit_transactions
+     WHERE type = 'card_topup' AND amount = 0 AND COALESCE(note, '') <> 'cancelled'
+     ORDER BY created_at DESC LIMIT 50`,
+  );
+  if (!rows.length) return [];
+  const { creditFonzipTopup } = await import('./users');
+  const healed: string[] = [];
+  for (const row of rows) {
+    try {
+      const details = await getDebtDetails(row.fonzip_debt_id);
+      if (!details || details.status !== 8) continue;
+      const result = await creditFonzipTopup(row.fonzip_debt_id, details.amount);
+      if (result.credited && result.userId) {
+        healed.push(result.userId);
+        console.log(`[Fonzip] Jeton yüklendi (borç durumundan doğrulandı): userId=${result.userId}, tutar=${details.amount} TL, debtId=${row.fonzip_debt_id}`);
+      }
+    } catch (err) {
+      console.error(`[Fonzip] Bekleyen borç kontrolü hatası (debtId=${row.fonzip_debt_id}):`, err);
+    }
+  }
+  return healed;
+}
+
 export async function cleanupStalePendingTopups(): Promise<{ healedUserIds: string[]; cancelled: number; errors: number }> {
   const { rows } = await pool.query(
     `SELECT id, fonzip_debt_id, user_id FROM credit_transactions

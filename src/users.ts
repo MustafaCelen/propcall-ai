@@ -344,7 +344,11 @@ export async function creditFonzipTopup(fonzipDebtId: string, amountTry: number)
       // Ya bize ait olmayan bir borç ya da zaten kredilenmiş bir tekrar — ama
       // "bekleyen kaydı silinmiş/iptal edilmiş sonra ödenmiş" durumunu destek
       // elle mutabakat yapabilsin diye açıkça logla.
-      console.error(`[Fonzip] Eşleşen bekleyen yükleme kaydı yok: debtId=${fonzipDebtId} tutar=${amountTry} TL — bakiyeye yazılmadı, elle kontrol gerekebilir`);
+      // console.log (error değil): aynı Fonzip hesabı ATS'nin gerçek aidat tahsilatında da
+      // kullanılıyor, her aidat ödemesi buraya düşer — bu bir hata değil. Bizim borcumuz
+      // ödenmiş ama farklı id ile bildirilmişse webhook rotası healPaidPendingTopups ile
+      // hemen telafi eder.
+      console.log(`[Fonzip] Bildirim bizim bekleyen bir yüklemeyle eşleşmedi: debtId=${fonzipDebtId} tutar=${amountTry} TL (ATS aidat ödemesi olabilir; bekleyen borçlar ayrıca kontrol edilir)`);
       return { credited: false };
     }
     const userId = updated.rows[0].user_id;

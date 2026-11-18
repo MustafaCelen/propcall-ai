@@ -90,7 +90,7 @@ import {
 import {
   isFonzipConfigured, resolveFonzipUserId, createTopupDebt, generateTopupLink,
   getDebtAmount, getDebtDetails, verifyWebhookAuthToken, ensureWebhookRegistered,
-  findPendingTopup, cleanupStalePendingTopups,
+  findPendingTopup, cleanupStalePendingTopups, healPaidPendingTopups,
 } from './fonzip';
 import { hashPassword, verifyPassword, login, logout, getSessionUser, requireUserAuth, requireAdmin, requireManager, CURRENT_TERMS_VERSION, cleanupExpiredSessions, getSessionIdFromRequest } from './auth';
 import { getFunnelReport, getTeamOverview, buildMorningSummaryText, runMorningSummaries } from './reports';
@@ -932,6 +932,14 @@ app.post('/webhook/fonzip', async (req: Request, res: Response) => {
     if (result.credited && result.userId) {
       broadcast(result.userId, 'balance-update', { balanceTry: await getUserBalance(result.userId) });
       console.log(`[Fonzip] Jeton yüklendi: userId=${result.userId}, tutar=${amount} TL, debtId=${id}`);
+      return;
+    }
+    // Bildirimdeki id bizim borcumuzla eşleşmedi: ya ATS'nin gerçek aidat ödemesi (bizi
+    // ilgilendirmez) ya da Fonzip ödemeyi FARKLI bir kayıt id'siyle bildirdi (bkz.
+    // healPaidPendingTopups). İkisini ayırt etmenin tek güvenilir yolu bekleyen
+    // borçlarımızın Fonzip'teki durumuna bakmak — ödenmiş olan varsa hemen kredile.
+    for (const uid of await healPaidPendingTopups()) {
+      broadcast(uid, 'balance-update', { balanceTry: await getUserBalance(uid) });
     }
   } catch (err) {
     console.error('[Fonzip Webhook] Hata:', err);
