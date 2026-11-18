@@ -200,6 +200,20 @@ async function recordToEntry(rec: CampaignRecord): Promise<CampaignEngineEntry> 
     };
     if (next.status !== c.status) changed = true;
 
+    // Motorun BİLİNÇLİ atlaması (limit / durdurma) bir arama sonucu değildir — calls
+    // tablosundaki kayıt bu kişinin daha önceki (meşgul/cevapsız biten) aramasıdır.
+    // Eskiden o kayıt önceliği yüksek diye durum 'meşgul'e çevriliyor, skipKind
+    // kalıyordu: kişi ne atlanmış ne tekrar planlı, "Devam Et" de onu bulamıyordu
+    // (bulgu 20, 2026-11-18: 2000'li listede 243 kişi böyle kayboldu).
+    if (next.status === 'başarısız' && (isLimitSkip(next.skipKind) || next.skipKind === 'stopped')) return next;
+
+    // Eski sürümün bozduğu kayıtlar (durum meşgul/cevapsız ama skipKind limit): kampanya
+    // hâlâ çalışıyorsa tekrar hakkı olanı tekrar planına geri al (bulgu 20 onarımı).
+    if (rec.status === 'running' && isLimitSkip(next.skipKind) && restoreLimitSkippedContact(next, rec.retryMaxAttempts)) {
+      changed = true;
+      return next;
+    }
+
     const best = bestCalls.get(c.phone);
     if (!best) return next;
 
@@ -556,16 +570,35 @@ export interface CampaignResumeOverrides {
 function requeueSkipped(entry: CampaignEngineEntry, match: (kind: SkipKind) => boolean): number {
   let count = 0;
   entry.contacts.forEach(c => {
-    if (c.status !== 'başarısız' || !c.skipKind) return;
-    if (!match(c.skipKind)) return;
-    c.status        = 'bekliyor';
-    c.failureReason = undefined;
-    c.skipReason    = undefined;
-    c.skipKind      = undefined;
-    c.skipResumable = undefined;
-    count++;
+    if (!c.skipKind || !match(c.skipKind)) return;
+    if (c.status === 'başarısız') {
+      c.status        = 'bekliyor';
+      c.failureReason = undefined;
+      c.skipReason    = undefined;
+      c.skipKind      = undefined;
+      c.skipResumable = undefined;
+      count++;
+      return;
+    }
+    // Durumu 'meşgul'/'cevapsız' kalmış ama skipKind'ı limit olan kayıtlar (eski
+    // açılış senkronunun bozduğu kayıtlar, bulgu 20): tekrar hakkı varsa tekrar planına.
+    if (restoreLimitSkippedContact(c, entry.retryMaxAttempts)) count++;
   });
   return count;
+}
+
+// Limit atlaması ile işaretlenmiş ama durumu gerçek arama sonucuna (meşgul/cevapsız)
+// dönmüş bir kişiyi onarır: atlama alanları silinir; tekrar hakkı kaldıysa hemen
+// aranabilir bir tekrar planına alınır. Tekrar planına alındıysa true döner.
+function restoreLimitSkippedContact(c: CampaignContact, retryMaxAttempts: number): boolean {
+  if (c.status !== 'meşgul' && c.status !== 'cevapsız') return false;
+  c.skipReason    = undefined;
+  c.skipKind      = undefined;
+  c.skipResumable = undefined;
+  if ((c.attemptCount ?? 1) >= retryMaxAttempts) return false;
+  c.status      = 'tekrar-planlandı';
+  c.nextRetryAt = c.nextRetryAt || new Date().toISOString();
+  return true;
 }
 
 // overrides verilirse (örn. "Başlangıç Satırı" değiştirilip devam edilmek istendiğinde)
@@ -1011,7 +1044,10 @@ function isDone(entry: CampaignEngineEntry): boolean {
 
   if (entry.callLimit && entry.callLimit > 0) {
     const dialed = scope.filter(isDialed).length;
-    if (dialed >= entry.callLimit) return true;
+    // Limit "aranan kişi" sayar; limite ulaşıldığında daha önce aranmış kişilerin
+    // bekleyen tekrar aramaları (meşgul/cevapsız) kesilmez, onlar bitince tamamlanır
+    // (Mustafa, 2026-11-18: "500 arama" diyen 500 kişiye ulaşmayı bekler).
+    if (dialed >= entry.callLimit) return !scope.some(c => c.status === 'tekrar-planlandı');
   }
 
   if (entry.answeredLimit && entry.answeredLimit > 0) {
@@ -1366,8 +1402,11 @@ async function fillQueueInner(entry: CampaignEngineEntry): Promise<void> {
     const dialed = entry.contacts.slice(startIdx).filter(isDialed).length;
     if (dialed >= entry.callLimit) {
       let changed = false;
+      // Yalnızca HİÇ aranmamış kişiler atlanır. Tekrar planındakiler (meşgul/cevapsız,
+      // zaten limitin içinde sayılmış) denemeleri bitene kadar aranmaya devam eder —
+      // önceden onlar da kesiliyordu (bulgu 20: 267 tekrar planı limitle yok oldu).
       entry.contacts.forEach(c => {
-        if (c.status === 'bekliyor' || c.status === 'tekrar-planlandı') {
+        if (c.status === 'bekliyor') {
           c.status = 'başarısız';
           c.skipReason = `Kampanya "${entry.callLimit} arama" limitine ulaştığı için bu kişi aranmadı.`;
           // bkz. answeredLimit dalındaki aynı not — sayısal limite takılan kişiler
@@ -1379,8 +1418,13 @@ async function fillQueueInner(entry: CampaignEngineEntry): Promise<void> {
       });
       // Panelde "arama limitiniz doldu, N kişi bekliyor" banner'ını açar.
       entry.limitReached = 'call';
-      if (active === 0) { if (changed) await persistContacts(entry); await onCampaignComplete(entry); }
-      return;
+      const retryPending = entry.contacts.slice(startIdx).some(c => c.status === 'tekrar-planlandı');
+      if (!retryPending) {
+        if (active === 0) { if (changed) await persistContacts(entry); await onCampaignComplete(entry); }
+        return;
+      }
+      if (changed) await persistContacts(entry);
+      // Aşağıya düşer: 'bekliyor' kalmadığı için yalnızca vadesi gelen tekrar planları aranır.
     }
   }
 
