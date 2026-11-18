@@ -1259,7 +1259,14 @@ async function handleWebhook(payload: VapiWebhookPayload, routeUserId: string): 
       // olay: birkaç kişi arka arkaya deploy'lar sırasında iki kez arandı). handleWebhook
       // zaten trackWebhook() ile korunuyor — bunu await etmek onu da o korumanın içine alır.
       await onCampaignCallEnded(vapiCallId, status, duration, endReason).catch(console.error);
-      generateSummaryForCall(vapiCallId).catch(console.error);
+      // Özet yalnızca gerçekten bağlanan aramalar için: meşgul/cevapsız/bağlanamadı
+      // aramalarda konuşma yok, transcript hiç gelmeyecek — eskiden bunlar için de
+      // 3 deneme (30 sn) yapılıp danışmana "özet alınamadı" uyarısı gidiyordu; 2000
+      // kişilik bir listede aramaların yarısı meşgul çıkınca ekran uyarıyla doluyordu
+      // (Zeynep, 2026-11-18). Bu aramalar için özet olmaması hata değil, beklenen durum.
+      if (status === 'completed') {
+        generateSummaryForCall(vapiCallId).catch(console.error);
+      }
 
       // Jeton ücretlendirmesi — sadece gerçekten bağlanıp konuşulan aramalar için
       // (cevapsız/meşgul/hata durumlarında dakika ücreti alınmaz). chargeForCall
