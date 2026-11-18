@@ -65,7 +65,7 @@ import {
 } from './calls';
 import { VapiCallRequest, VapiWebhookPayload, VapiCostItem, CallFilters, CallRecord, CallCosts, LEAD_STAGES, LOST_REASONS, normalizeLeadStage, isKnownLeadStage, Lead, CustomerInfo, ScenarioVoiceModel, SCENARIO_VOICE_MODELS } from './types';
 import {
-  initCampaignRunner, loadAllActiveCampaigns, getCampaignState,
+  initCampaignRunner, loadAllActiveCampaigns, getCampaignState, getCampaignStateOrLoad,
   campaignLoad, campaignStart, campaignResume, campaignPause, campaignTogglePause, campaignStop, campaignClear,
   campaignRetryFailed, campaignDismissLimitNotice, onCampaignCallEnded, onCampaignSummaryReady,
   resyncCampaignSummaries, campaignDiscardDraft, campaignRerun, RERUN_SCOPES, RerunScope,
@@ -2656,10 +2656,11 @@ app.post('/api/admin/campaign/resync-summaries', requireAdmin, async (req: Reque
   } catch (err) { return res.status(500).json({ success: false, error: toClientError(err) }); }
 });
 
-app.get('/api/campaign', requireUserAuth, (req: Request, res: Response) => {
+app.get('/api/campaign', requireUserAuth, async (req: Request, res: Response) => {
   try {
     const campaignId = typeof req.query.campaignId === 'string' ? req.query.campaignId : undefined;
-    return res.json({ success: true, data: getCampaignState(req.userId!, campaignId) });
+    // Kimlik verilmişse bellekten düşmüş (biten) kampanyayı DB'den geri yükler (bulgu 18).
+    return res.json({ success: true, data: await getCampaignStateOrLoad(req.userId!, campaignId) });
   } catch (err) { return res.status(500).json({ success: false, error: toClientError(err) }); }
 });
 

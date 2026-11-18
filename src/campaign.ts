@@ -398,6 +398,15 @@ export function getCampaignState(userId: string, campaignId?: string): CampaignS
   return toSnapshot(resolveEntry(userId, campaignId));
 }
 
+// GET /api/campaign?campaignId=… için: biten/durdurulan kampanya 30 dk sonra bellekten
+// tahliye edildiğinde (scheduleEviction) sadece belleğe bakan getCampaignState boş
+// snapshot döndürüyordu → geçmiş panelindeki "Bu Kampanyaya Geç ve Devam Et"
+// "Kampanya yüklenemedi" diyordu (bulgu 18, 2026-11-18, 2000'li liste 500 arama
+// limitinde bitince). Kimlik verilmişse DB'den geri yükler.
+export async function getCampaignStateOrLoad(userId: string, campaignId?: string): Promise<CampaignSnapshot> {
+  return toSnapshot(await resolveEntryOrLoad(userId, campaignId));
+}
+
 // Yeni bir kampanya kaydı açar (durum: draft) ve motora ekler — mevcut çalışan
 // kampanyaları ETKİLEMEZ, aynı kullanıcı birden fazla kampanyayı eşzamanlı sürdürebilir.
 export async function campaignLoad(
