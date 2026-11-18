@@ -201,7 +201,17 @@ export interface FonzipDebtStatus {
 }
 
 export async function getDebtDetails(debtId: number | string): Promise<FonzipDebtStatus | null> {
-  const data = await callFonzip('GET', `/debt/${debtId}`);
+  let data: any;
+  try {
+    data = await callFonzip('GET', `/debt/${debtId}`);
+  } catch (err) {
+    // Fonzip'te silinmiş borç 404 "Borç bulunamadı" döner. Bu bir hata değil
+    // "artık yok" bilgisidir: cleanupStalePendingTopups bunu null bekliyor ki
+    // bekleyen satırı 'cancelled' yapsın. Fırlatınca satır sonsuza dek bekleyen
+    // kalıyor ve her 20 dk aynı hata loglanıyordu (debtId 7954614, 2026-11-18).
+    if (err instanceof Error && /: 404\b/.test(err.message)) return null;
+    throw err;
+  }
   const s = data.subscription;
   if (!s || s.amount == null) return null;
   return { amount: Number(s.amount), status: Number(s.status) };
