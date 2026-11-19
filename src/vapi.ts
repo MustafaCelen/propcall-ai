@@ -551,6 +551,11 @@ export async function createDefaultAssistant(apiKey: string, name: string): Prom
     },
     firstMessageMode: 'assistant-speaks-first-with-model-generated-message',
     firstMessage: '',
+    // Bulgu 21 (2026-11-19): kapalıyken Vapi asistan satırlarını asistanın SESİNİ yeniden
+    // yazıya dökerek üretir — "Keller Williams" açılışların %71'inde bozuk ("Kelev Williams"),
+    // kısa açılışlar hiç kaydedilmiyordu. Açıkken konuşma geçmişine modelin ürettiği metin
+    // yazılır. Mevcut asistanlara tek seferlik PATCH ile uygulandı (staging + prod).
+    modelOutputInMessagesEnabled: true,
     silenceTimeoutSeconds: 10,
     maxDurationSeconds: 119,
     backgroundSound: 'off',
