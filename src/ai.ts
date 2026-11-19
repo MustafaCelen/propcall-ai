@@ -26,7 +26,13 @@ export interface CallSummaryResult {
 // yanlış yönde düzeltmenin bedeli gerçek bir lead'in kaybı. Bu yüzden örn. ilgi_seviyesi='yok'
 // olduğunda tavsiye_edilen_aksiyon'u zorla 'Uğraşma'ya ÇEKMİYORUZ — Claude'un kendi ayrıca
 // verdiği tavsiye (varsa) daha fazla bilgi taşıyabilir, onu ezmek riskli.
-function enforceSummaryConsistency(summary: CallSummary): CallSummary {
+//
+// TEK İSTİSNA (Mustafa'nın kararı 2026-11-19, transkript analizi: 584 cevaplanan aramanın
+// 136'sı açılış bitmeden kapandı ve özet bunlara "Ara" yazıyordu; "Aranacaklar" listesinin
+// yarısından fazlası böyle kişilerdi): müşteri "Alo"/"Efendim" dışında hiçbir şey demeden
+// açılış sırasında kapattıysa bu bir ilgi işareti DEĞİL — "Ara" yerine "Bekleme listesine
+// al". Lead kapatılmaz (Uğraşma değil), yalnızca sıcak listeyi kirletmez.
+function enforceSummaryConsistency(summary: CallSummary, interruptedOpening: boolean): CallSummary {
   const fixed = { ...summary, beni_aramayin_talebi: summary.beni_aramayin_talebi === true };
   if (fixed.randevu_alindi) {
     fixed.ilgi_seviyesi = 'yüksek';
@@ -37,7 +43,97 @@ function enforceSummaryConsistency(summary: CallSummary): CallSummary {
     fixed.randevu_alindi = false;
     if (fixed.ilgi_seviyesi === 'yüksek') fixed.ilgi_seviyesi = 'orta';
   }
+  if (interruptedOpening && !fixed.randevu_alindi) {
+    fixed.ilgi_seviyesi = 'yok';
+    if (!fixed.ret_nedeni) fixed.ret_nedeni = 'açılış bitmeden kapattı';
+    if (fixed.tavsiye_edilen_aksiyon === 'Ara') fixed.tavsiye_edilen_aksiyon = 'Bekleme listesine al';
+    if (!fixed.geri_donus_notu && fixed.tavsiye_edilen_aksiyon === 'Bekleme listesine al') {
+      fixed.geri_donus_notu = 'Açılış bitmeden kapattı; farklı bir saatte tekrar denenebilir';
+    }
+  }
   return fixed;
+}
+
+// "Açılışta kapattı": müşteri en fazla iki kez konuştu ve söylediği her şey selam/onay
+// dolgusu ("Alo", "Efendim", "Buyrun", "Merhaba", "Kimsiniz"…). Tek anlamlı kelime bile
+// ("evet", "hayır", "satılık", "aramayın") bu sınıfın dışına çıkarır — kural dar tutuldu,
+// yanlış pozitifte gerçek bir lead bekleme listesine düşer.
+const GREETING_WORDS = new Set([
+  'alo', 'aloo', 'efendim', 'buyrun', 'buyurun', 'merhaba', 'merhabalar', 'selam', 'selamlar',
+  'kim', 'kimsiniz', 'kiminle', 'görüşüyorum', 'kimle', 'ha', 'hı', 'he', 'ee', 'eee', 'ya',
+  'pardon', 'anlamadım', 'ne', 'nasıl', 'bir', 'saniye', 'dakika',
+]);
+export function isInterruptedOpening(history: Array<{ role: 'assistant' | 'user'; content: string }>): boolean {
+  const userTurns = history.filter(m => m.role === 'user');
+  if (!userTurns.length || userTurns.length > 2) return false;
+  const words = userTurns.map(m => m.content).join(' ')
+    .toLocaleLowerCase('tr').replace(/[^a-zçğıöşü ]/g, ' ').split(/\s+/).filter(Boolean);
+  if (!words.length || words.length > 4) return false;
+  return words.every(w => GREETING_WORDS.has(w));
+}
+
+// ─── Şema doğrulama ──────────────────────────────────────────────────────────
+// Model şema dışına çıkabiliyor: prod'da 4 özet alan adını "mulk_tipu" yazmıştı (değer
+// kayboluyor, UI boş gösteriyor). Anahtarları bilinen şemaya eşle (küçük yazım hatası
+// toleransı), bilinmeyenleri at, enum/boolean değerleri zorla; özetsiz çıktıyı reddet.
+const SUMMARY_KEYS: Array<keyof CallSummary> = [
+  'randevu_alindi', 'ilgi_seviyesi', 'ret_nedeni', 'mulk_tipi', 'ozet',
+  'tavsiye_edilen_aksiyon', 'geri_donus_notu', 'beni_aramayin_talebi',
+];
+const ILGI_VALUES = new Set(['yüksek', 'orta', 'düşük', 'yok']);
+const AKSIYON_VALUES = new Set(['Ara', 'Bekleme listesine al', 'Uğraşma']);
+
+function editDistance(a: string, b: string): number {
+  const dp = Array.from({ length: a.length + 1 }, (_, i) => [i, ...new Array<number>(b.length).fill(0)]);
+  for (let j = 1; j <= b.length; j++) dp[0][j] = j;
+  for (let i = 1; i <= a.length; i++) for (let j = 1; j <= b.length; j++) {
+    dp[i][j] = Math.min(dp[i - 1][j] + 1, dp[i][j - 1] + 1, dp[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+  }
+  return dp[a.length][b.length];
+}
+
+function matchKey(raw: string): keyof CallSummary | null {
+  const k = raw.trim().toLowerCase().replace(/[\s-]+/g, '_');
+  const exact = SUMMARY_KEYS.find(s => s === k);
+  if (exact) return exact;
+  const near = SUMMARY_KEYS.filter(s => editDistance(s, k) <= 2);
+  return near.length === 1 ? near[0] : null;
+}
+
+const asBool = (v: unknown) => v === true || (typeof v === 'string' && v.trim().toLowerCase() === 'true');
+const asText = (v: unknown): string | null => {
+  if (v == null) return null;
+  const s = String(v).trim();
+  return s && s.toLowerCase() !== 'null' ? s : null;
+};
+
+export function normalizeSummary(raw: unknown): CallSummary {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    throw new Error('Görüşme özeti okunamadı — yapay zeka beklenen biçimde yanıt vermedi.');
+  }
+  const mapped: Partial<Record<keyof CallSummary, unknown>> = {};
+  for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+    const key = matchKey(k);
+    if (key && mapped[key] === undefined) mapped[key] = v;
+  }
+  const ozet = asText(mapped.ozet);
+  if (!ozet) throw new Error('Görüşme özeti okunamadı — özet alanı boş geldi.');
+  const ilgiRaw = asText(mapped.ilgi_seviyesi)?.toLocaleLowerCase('tr');
+  const aksiyonRaw = asText(mapped.tavsiye_edilen_aksiyon);
+  const aksiyon = aksiyonRaw
+    ? [...AKSIYON_VALUES].find(a => a.toLocaleLowerCase('tr') === aksiyonRaw.toLocaleLowerCase('tr'))
+    : undefined;
+  return {
+    randevu_alindi: asBool(mapped.randevu_alindi),
+    // Şema dışı değer: şüphede lehe (orta / bekleme) — lead kapatılmaz, raporda boş kalmaz.
+    ilgi_seviyesi: (ilgiRaw && ILGI_VALUES.has(ilgiRaw) ? ilgiRaw : 'orta') as CallSummary['ilgi_seviyesi'],
+    ret_nedeni: asText(mapped.ret_nedeni),
+    mulk_tipi: asText(mapped.mulk_tipi),
+    ozet,
+    tavsiye_edilen_aksiyon: (aksiyon ?? 'Bekleme listesine al') as CallSummary['tavsiye_edilen_aksiyon'],
+    geri_donus_notu: asText(mapped.geri_donus_notu),
+    beni_aramayin_talebi: asBool(mapped.beni_aramayin_talebi),
+  };
 }
 
 export async function generateCallSummary(
@@ -90,7 +186,18 @@ Müşteri: ${customer.name} | Tel: ${customer.phone}${customer.region ? ` | Böl
 Görüşme:
 ${conversationText || '(Transcript mevcut değil — arama yanıtsız veya çok kısa kaldı)'}
 
-SADECE bu JSON formatında döndür:
+TRANSKRİPT NOTU:
+- Asistan satırları ses tanımadan geçer: marka ve isim bozulmaları ("Kelev Williams",
+  "bankalar Williams" gibi) ve yarım kalan asistan cümleleri transkripsiyon ya da müşterinin
+  kapatması kaynaklıdır. Bunları asistanın telaffuz/konuşma hatası olarak YAZMA; müşterinin
+  ne dediğine ve nerede kapattığına odaklan.
+- AÇILIŞTA KAPATTI: müşteri yalnızca "Alo", "Efendim" gibi bir şey dedi (ya da hiçbir şey
+  demedi) ve asistanın açılışı bitmeden kapattı → ilgi_seviyesi="yok",
+  ret_nedeni="açılış bitmeden kapattı", tavsiye_edilen_aksiyon="Bekleme listesine al"
+  ("Ara" DEĞİL — ilgi gösterilmedi ama hayır da denmedi), geri_donus_notu="Açılış bitmeden
+  kapattı; farklı bir saatte tekrar denenebilir". Özette "müşteri açılış sırasında kapattı" de.
+
+SADECE bu JSON formatında döndür (alan adlarını AYNEN bu yazımla kullan, başka alan ekleme):
 {
   "randevu_alindi": true|false,
   "ilgi_seviyesi": "yüksek|orta|düşük|yok",
@@ -149,8 +256,9 @@ ozet:
 - Görüşmenin sonucunu 1-2 cümleyle özetle; ne oldu, ne söylendi
 
 tavsiye_edilen_aksiyon:
-- "Ara": İlgi vardı ama sonuç alınamadı; tekrar aranmalı
-- "Bekleme listesine al": Şu an değil ama ileride potansiyel var
+- "Ara": İlgi vardı ama sonuç alınamadı; tekrar aranmalı. Müşteri hiç konuşmadan/yalnızca
+  "Alo" deyip kapattıysa bu "ilgi" DEĞİLDİR, "Ara" seçme
+- "Bekleme listesine al": Şu an değil ama ileride potansiyel var; açılışta kapatanlar da buraya
 - "Uğraşma": Hiç ilgi yok, bağlantı kurulamadı veya agresif reddetti
 
 geri_donus_notu:
@@ -181,13 +289,13 @@ doğurur (bu numara BİR DAHA HİÇBİR DANIŞMAN TARAFINDAN aranamaz hale gelir
   const jsonText = content.text.replace(/```json\n?/g, '').replace(/```\n?/g, '').trim();
   // Model beklenen JSON yerine düz metin döndürebilir (nadir ama olur). Korumasız
   // parse ham "Unexpected token …" hatasını SSE ile danışmanın ekranına taşıyordu.
-  let rawSummary: CallSummary;
+  let rawSummary: unknown;
   try {
-    rawSummary = JSON.parse(jsonText) as CallSummary;
+    rawSummary = JSON.parse(jsonText);
   } catch {
     throw new Error('Görüşme özeti okunamadı — yapay zeka beklenen biçimde yanıt vermedi.');
   }
-  const summary = enforceSummaryConsistency(rawSummary);
+  const summary = enforceSummaryConsistency(normalizeSummary(rawSummary), isInterruptedOpening(history));
 
   const inputTokens  = response.usage?.input_tokens  ?? 0;
   const outputTokens = response.usage?.output_tokens ?? 0;

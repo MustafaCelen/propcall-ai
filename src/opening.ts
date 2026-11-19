@@ -111,7 +111,7 @@ export function buildCallPrompt(scenario: Scenario | null | undefined, opening: 
   if (!scenario?.systemPrompt) return undefined;
   // Kapanış kuralı senaryonun önüne, açılış bloğu ise onun da önüne gelir (açılış
   // bloğu "ilk cümlen AYNEN bu" dediği için en başta kalmalı).
-  const withRules = ensureEndCallRule(ensureCompanyInfo(scenario.systemPrompt));
+  const withRules = ensureFirstStepRule(ensureEndCallRule(ensureCompanyInfo(scenario.systemPrompt)));
   const withOpening = opening ? applyOpeningVariant(withRules, opening, scenario) : withRules;
   return applyNameRules(withOpening, scenario);
 }
@@ -161,6 +161,26 @@ const END_CALL_RE = /endCall/;
 export function ensureEndCallRule(systemPrompt: string): string {
   if (END_CALL_RE.test(systemPrompt)) return systemPrompt;
   return END_CALL_RULE_BLOCK + '\n\n' + systemPrompt;
+}
+
+// ─── İlk cümle = adım 1 kuralı ───────────────────────────────────────────────
+// Transkript analizi 2026-11-19 (Zeynep, 584 cevaplanan arama): 89 aramada asistan
+// kendini hiç tanıtmadan "Merhaba, ev alma, satma ya da kiralama planınız var mı?" diye
+// soruya girdi. Tetikleyici: müşterinin ilk sesi "Alo" değil de anlamsız/yarım bir kelime
+// ("Semtte", "Konutlarının") ya da telesekreter anonsu olunca model bunu adım 2'nin
+// "belirsiz" dalı sayıp adım 1'i atlıyor. Kural her aramada prompt'un önüne eklenir;
+// senaryoda zaten "[İlk Cümle" bloğu varsa dokunulmaz.
+export const FIRST_STEP_RULE_BLOCK = `[İlk Cümle — ZORUNLU, her senaryoda geçerli]
+Senin İLK cümlen HER ZAMAN [Task & Goals] adım 1'in açılışıdır. Müşterinin ilk sesi ne
+olursa olsun — "Alo", anlamsız ya da yarım bir kelime, sessizlik, arka plan sesi, anons —
+adım 1'i atlayıp adım 2 ve sonrasının "belirsiz" dalına GEÇME. Önce açılışı söyle, sonra
+yanıtı bekle. Kendini tanıtmadan soru sorman YASAK.`;
+
+const FIRST_STEP_RE = /\[İlk Cümle/;
+
+export function ensureFirstStepRule(systemPrompt: string): string {
+  if (FIRST_STEP_RE.test(systemPrompt)) return systemPrompt;
+  return FIRST_STEP_RULE_BLOCK + '\n\n' + systemPrompt;
 }
 
 // Prompt'un BAŞINA eklenir — modeller prompt'un başını ortasından daha güçlü
