@@ -69,7 +69,11 @@ export function assertDateParam(value: string | undefined, name: string): void {
 export const CALL_LIST_DEFAULT_LIMIT = 500;
 export const CALL_LIST_MAX_LIMIT = 2000;
 
-export async function getAllCalls(userId: string, filters?: CallFilters): Promise<CallRecord[]> {
+export async function getAllCalls(
+  userId: string,
+  filters?: CallFilters,
+  opts?: { withTranscript?: boolean },   // yalnızca CSV dışa aktarım tam metni ister
+): Promise<CallRecord[]> {
   // is_practice = false — Roleplay Pratik görüşmeleri (bkz. src/personas.ts) gerçek
   // Geçmiş Aramalar listesinde görünmesin, danışmanın gerçek performans geçmişini
   // pratik oturumlarla karıştırmasın (v1'de ayrı bir "Pratik Geçmişi" görünümü yok).
@@ -100,9 +104,12 @@ export async function getAllCalls(userId: string, filters?: CallFilters): Promis
     ? Math.min(Math.floor(rawLimit), CALL_LIST_MAX_LIMIT)
     : CALL_LIST_DEFAULT_LIMIT;
 
+  const select = opts?.withTranscript
+    ? `data`
+    : `(data - 'transcript')
+              || jsonb_build_object('transcriptCount', jsonb_array_length(COALESCE(data->'transcript', '[]'::jsonb)))`;
   const { rows } = await pool.query(
-    `SELECT (data - 'transcript')
-              || jsonb_build_object('transcriptCount', jsonb_array_length(COALESCE(data->'transcript', '[]'::jsonb))) AS data
+    `SELECT ${select} AS data
      FROM calls
      WHERE ${where.join(' AND ')}
      ORDER BY start_time DESC NULLS LAST
@@ -885,8 +892,13 @@ export async function getAdminUserComparison(dateFrom?: string, dateTo?: string)
 
 export async function exportCSV(userId: string, filters?: CallFilters): Promise<string> {
   // Dışa aktarım listeden daha geniş olmalı — üst sınırın tamamını kullan.
-  const calls = await getAllCalls(userId, { ...filters, limit: filters?.limit ?? CALL_LIST_MAX_LIMIT });
-  const headers = ['Tarih','Ad','Telefon','Süre','Randevu','İlgi','Ret Nedeni','Mülk Tipi','Aksiyon','Geri Dönüş Notu','Özet','Maliyet','Durum','Notlar'];
+  const calls = await getAllCalls(userId, { ...filters, limit: filters?.limit ?? CALL_LIST_MAX_LIMIT }, { withTranscript: true });
+  const headers = ['Tarih','Ad','Telefon','Süre','Randevu','İlgi','Ret Nedeni','Mülk Tipi','Aksiyon','Geri Dönüş Notu','Özet','Maliyet','Durum','Notlar','Transkript'];
+  // Tam konuşma, satır satır "Asistan: … / Müşteri: …" — tırnaklı CSV hücresinde satır
+  // sonu geçerlidir, Excel/Sheets hücre içinde çok satırlı gösterir.
+  const transcriptText = (c: CallRecord) => (Array.isArray(c.transcript) ? c.transcript : [])
+    .map(t => `${t.role === 'assistant' ? 'Asistan' : 'Müşteri'}: ${(t.text || '').trim()}`)
+    .join('\n');
   const rows = calls.map(c => [
     new Date(c.startTime).toLocaleString('tr-TR', { timeZone: 'Europe/Istanbul' }),
     c.customerName, c.customerPhone,
@@ -901,6 +913,7 @@ export async function exportCSV(userId: string, filters?: CallFilters): Promise<
     c.costs?.total ?? 0,
     c.status,
     (c.notes || '').replace(/\n/g, ' '),
+    transcriptText(c),
   ]);
   const esc = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""')}"`;
   return [headers.map(esc).join(','), ...rows.map(r => r.map(esc).join(','))].join('\n');
