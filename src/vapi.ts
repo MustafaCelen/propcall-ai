@@ -551,11 +551,15 @@ export async function createDefaultAssistant(apiKey: string, name: string): Prom
     },
     firstMessageMode: 'assistant-speaks-first-with-model-generated-message',
     firstMessage: '',
-    // Bulgu 21 (2026-11-19): kapalıyken Vapi asistan satırlarını asistanın SESİNİ yeniden
-    // yazıya dökerek üretir — "Keller Williams" açılışların %71'inde bozuk ("Kelev Williams"),
-    // kısa açılışlar hiç kaydedilmiyordu. Açıkken konuşma geçmişine modelin ürettiği metin
-    // yazılır. Mevcut asistanlara tek seferlik PATCH ile uygulandı (staging + prod).
-    modelOutputInMessagesEnabled: true,
+    // Bulgu 21 (2026-11-19) → GERİ ALINDI (2026-11-20). Açıkken Vapi, modelin ürettiği
+    // metni konuşma geçmişine yazar; ancak Vapi pipeline'ı her LLM isteğini yanıt
+    // tamamlandıktan hemen sonra "requestAborted" olarak işaretliyor (18 Kasım'daki gerçek
+    // aramaların loglarında da aynı desen var, zararsız) ve aborted isteğin çıktısı
+    // geçmişe EKLENMİYOR. Sonuç: model kendi söylediğini görmüyor, her turda açılışı
+    // tekrar söylüyor (Vapi web testinde 3 aramada doğrulandı: history = system,user,user).
+    // Kapalıyken asistan satırı sesin STT'sinden gelir — marka adı bozuk yazılsa da
+    // (bulgu 21-a) konuşma akışı doğru çalışır. ASLA true yapma.
+    modelOutputInMessagesEnabled: false,
     silenceTimeoutSeconds: 10,
     maxDurationSeconds: 119,
     backgroundSound: 'off',
