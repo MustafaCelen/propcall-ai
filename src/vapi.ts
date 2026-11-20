@@ -531,12 +531,17 @@ export async function importAssistant(
 export async function createDefaultAssistant(apiKey: string, name: string): Promise<{ id: string; name: string }> {
   const body = {
     name,
+    // Mustafa'nın kararı 2026-11-20: ElevenLabs (BYO, eleven_v3) yerine Vapi'nin kendi
+    // sesi "Clara", Türkçe — daha ucuz ve daha hızlı. Canlıdaki tüm asistanlar aynı
+    // gün PATCH ile geçirildi. Senaryo bazlı ElevenLabs model override'ı
+    // (buildScenarioVoiceOverride) asistan 11labs değilse uygulanmaz; Roleplay Pratik
+    // kendi sabit ElevenLabs seslerini kullanmaya devam eder.
     voice: {
-      provider: '11labs',
-      voiceId: 'FDs1ZX5J4e4f2c2erxtW',
-      model: 'eleven_v3',
-      speed: 1.15,
-      stability: 0.6,
+      provider: 'vapi',
+      voiceId: 'Clara',
+      version: '2',
+      language: 'tr',
+      speed: 1.1,
     },
     model: {
       provider: 'openai',
