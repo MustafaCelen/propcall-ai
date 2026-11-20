@@ -890,10 +890,13 @@ export async function getAdminUserComparison(dateFrom?: string, dateTo?: string)
   });
 }
 
-export async function exportCSV(userId: string, filters?: CallFilters): Promise<string> {
+// includeCosts=false (admin olmayan kullanıcı, bkz. costVisibility.ts): Maliyet sütunu
+// hiç yazılmaz.
+export async function exportCSV(userId: string, filters?: CallFilters, opts?: { includeCosts?: boolean }): Promise<string> {
+  const includeCosts = opts?.includeCosts !== false;
   // Dışa aktarım listeden daha geniş olmalı — üst sınırın tamamını kullan.
   const calls = await getAllCalls(userId, { ...filters, limit: filters?.limit ?? CALL_LIST_MAX_LIMIT }, { withTranscript: true });
-  const headers = ['Tarih','Ad','Telefon','Süre','Randevu','İlgi','Ret Nedeni','Mülk Tipi','Aksiyon','Geri Dönüş Notu','Özet','Maliyet','Durum','Notlar','Transkript'];
+  const headers = ['Tarih','Ad','Telefon','Süre','Randevu','İlgi','Ret Nedeni','Mülk Tipi','Aksiyon','Geri Dönüş Notu','Özet',...(includeCosts ? ['Maliyet'] : []),'Durum','Notlar','Transkript'];
   // Tam konuşma, satır satır "Asistan: … / Müşteri: …" — tırnaklı CSV hücresinde satır
   // sonu geçerlidir, Excel/Sheets hücre içinde çok satırlı gösterir.
   const transcriptText = (c: CallRecord) => (Array.isArray(c.transcript) ? c.transcript : [])
@@ -910,7 +913,7 @@ export async function exportCSV(userId: string, filters?: CallFilters): Promise<
     c.summary?.tavsiye_edilen_aksiyon ?? '',
     c.summary?.geri_donus_notu ?? '',
     c.summary?.ozet ?? '',
-    c.costs?.total ?? 0,
+    ...(includeCosts ? [c.costs?.total ?? 0] : []),
     c.status,
     (c.notes || '').replace(/\n/g, ' '),
     transcriptText(c),

@@ -157,7 +157,7 @@
         <div class="live-bar-mid">
           <span class="status-badge" id="callStatusBadge">Çalıyor</span>
         </div>
-        <div class="live-bar-right">
+        <div class="live-bar-right cost-only">
           <div class="cost-chip" id="costVapi">Vapi<br/><b>$0.0000</b></div>
           <div class="cost-chip" id="costLLM">LLM<br/><b>$0.0000</b></div>
           <div class="cost-chip" id="costTTS">TTS<br/><b>$0.0000</b></div>
@@ -272,7 +272,7 @@
               <th class="th-num" title="Transkript">💬</th>
               <th>Randevu</th>
               <th>İlgi</th>
-              <th class="th-num">Maliyet</th>
+              <th class="th-num cost-only">Maliyet</th>
               <th></th>
             </tr>
           </thead>
@@ -361,7 +361,7 @@
               <div class="stat-sub">dk:sn / arama</div>
             </div>
           </div>
-          <div class="stat-card">
+          <div class="stat-card cost-only">
             <div class="stat-icon">💰</div>
             <div class="stat-body">
               <div class="stat-label">Toplam Maliyet</div>
@@ -396,7 +396,7 @@
             <div class="chart-title">Arama Durumu</div>
             <div class="chart-wrap"><canvas id="chartStatus"></canvas></div>
           </div>
-          <div class="chart-card span2">
+          <div class="chart-card span2 cost-only">
             <div class="chart-title">💜 Günlük Maliyet Trendi ($)</div>
             <div class="chart-wrap"><canvas id="chartCostTrend"></canvas></div>
           </div>
@@ -630,7 +630,7 @@
           <option value="randevu-desc">En çok randevu</option>
           <option value="rate-desc">En yüksek dönüşüm</option>
           <option value="calls-desc">En çok arama</option>
-          <option value="cost-desc">En yüksek maliyet</option>
+          <option value="cost-desc" class="cost-only">En yüksek maliyet</option>
         </select>
         <button class="btn-secondary" id="btnChExport" title="Görünen kampanyaları CSV olarak indir">⬇ CSV</button>
         <button class="btn-secondary" id="btnChRefresh">↻ Yenile</button>
@@ -647,7 +647,7 @@
               <th>Arandı</th>
               <th>Randevu</th>
               <th>Ort. Süre</th>
-              <th>Maliyet</th>
+              <th class="cost-only">Maliyet</th>
               <th>Tarih</th>
               <th></th>
             </tr>

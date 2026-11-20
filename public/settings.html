@@ -158,6 +158,7 @@
         <div class="adm-field-status" id="statusVoicePreview"></div>
       </div>
 
+      <div id="costConfigSection">
       <div class="adm-field-hint" style="margin-top:14px;padding-top:14px;border-top:1px solid var(--border)">
         💰 <strong>Maliyet takibi:</strong> Vapi'nin maliyet raporu kendi (BYO) ElevenLabs hesabınızı
         kullandığınız için bu kalemi içermiyor. ElevenLabs planınızdaki gerçek karakter başı ücreti
@@ -170,6 +171,7 @@
       </div>
       <button class="adm-save-btn" id="btnSaveElCost">Kaydet</button>
       <div class="adm-field-status" id="statusElCost"></div>
+      </div>
     </div>
 
     <div class="adm-card">
@@ -454,10 +456,14 @@ document.querySelectorAll('.adm-tab').forEach(btn => {
 async function checkSession() {
   const r = await fetch('/api/auth/session');
   if (!r.ok) { location.href = '/login?next=' + encodeURIComponent(location.pathname); return; }
+  const session = await r.json().catch(() => null);
+  // Maliyet takibi ($/1000 karakter) yalnızca admin'e açık (bkz. src/costVisibility.ts).
+  const isAdmin = session && session.data && session.data.role === 'admin';
+  if (!isAdmin) { const sec = $('costConfigSection'); if (sec) sec.style.display = 'none'; }
   loadSettings();
   loadAssistantConfig();
   loadCallingHours();
-  loadCostConfig();
+  if (isAdmin) loadCostConfig();
   loadCrmSettings();
   setTimeout(function () { startTour(SETTINGS_TOUR_STEPS, { storageKey: 'propcall_tour_settings_v1' }); }, 900);
 }

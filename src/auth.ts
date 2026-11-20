@@ -6,6 +6,16 @@ import { promisify } from 'util';
 import { Request, Response, NextFunction } from 'express';
 import pool from './db';
 import { getAuthRecord, getUserById, touchLastLogin, recordTermsAcceptance, UserRow } from './users';
+import { canSeeCosts, stripCostFields } from './costVisibility';
+
+// Admin olmayan oturumlarda JSON yanıtlarından maliyet alanlarını sil
+// (bkz. costVisibility.ts). res.json bir kez sarmalanır; zincirleme çağrılar
+// (res.status(...).json(...)) aynı nesne üzerinden geçtiği için kapsanır.
+function hideCostsForNonAdmin(res: Response, user: UserRow): void {
+  if (canSeeCosts(user.role)) return;
+  const original = res.json.bind(res);
+  res.json = ((body: unknown) => original(stripCostFields(body))) as Response['json'];
+}
 
 const COOKIE_NAME    = 'propcall_sid';
 const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000; // 30 gün
@@ -161,6 +171,7 @@ export async function requireUserAuth(req: Request, res: Response, next: NextFun
     }
     req.userId = user.id;
     req.user   = user;
+    hideCostsForNonAdmin(res, user);
     next();
   } catch (err) { sessionError(res, err); }
 }
@@ -172,6 +183,7 @@ export async function requireManager(req: Request, res: Response, next: NextFunc
     const user = await resolveSession(req);
     if (!user) { res.status(401).json({ success: false, error: 'not_authenticated' }); return; }
     if (user.role !== 'admin' && user.role !== 'manager') { res.status(403).json({ success: false, error: 'manager_only' }); return; }
+    hideCostsForNonAdmin(res, user);
     if (user.termsAcceptedVersion !== CURRENT_TERMS_VERSION) { res.status(403).json({ success: false, error: 'terms_not_accepted' }); return; }
     req.userId = user.id;
     req.user   = user;

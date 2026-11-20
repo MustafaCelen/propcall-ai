@@ -172,6 +172,10 @@ document.addEventListener('DOMContentLoaded', async () => {
     window.CURRENT_USER_NAME = session.data?.name || '';
     if (session.data?.role === 'admin' && $('linkUsers')) $('linkUsers').style.display = '';
     window.CURRENT_USER_ROLE = session.data?.role || 'agent';
+    // Maliyet ($) yalnızca admin'e görünür — sunucu da admin olmayana bu alanları
+    // göndermez (src/costVisibility.ts). .cost-only öğeleri CSS ile gizlenir,
+    // JS tarafında canSeeCosts() ile dinamik HTML'de atlanır.
+    if (!canSeeCosts()) document.body.classList.add('hide-costs');
     if (session.data?.role === 'admin' || session.data?.role === 'manager') {
       if ($('railTeamSec')) $('railTeamSec').style.display = '';
       if ($('railTeamBtn')) $('railTeamBtn').style.display = '';
@@ -834,7 +838,10 @@ function statusIcon(status) {
 
 // ─── COSTS ───────────────────────────────────────────────────────────────────
 
+function canSeeCosts() { return window.CURRENT_USER_ROLE === 'admin'; }
+
 function renderCosts(c) {
+  if (!canSeeCosts() || !c) return;
   const fmt = v => '$' + (v || 0).toFixed(4);
   DOM.costVapi.querySelector('b').textContent  = fmt(c.vapi);
   DOM.costLLM.querySelector('b').textContent   = fmt(c.llm);
@@ -1081,7 +1088,7 @@ function renderTable(calls) {
       '<td class="tc-cell">' + trIcon + '</td>' +
       '<td>' + randevuBadge(s) + '</td>' +
       '<td>' + ilgiBadge(s && s.ilgi_seviyesi) + '</td>' +
-      '<td class="tbl-cost">' + costStr + '</td>' +
+      '<td class="tbl-cost cost-only">' + costStr + '</td>' +
       '<td class="action-cell"><button class="btn-detail" data-id="' + c.vapiCallId + '">›</button></td>' +
       '</tr>';
   }).join('');
@@ -1235,7 +1242,8 @@ function renderDrawer(call) {
   DOM.drawerBody.innerHTML =
     summaryHtml +
     (recPlayerHtml ? '<div class="drawer-section">' + recPlayerHtml + '</div>' : '') +
-    '<div class="drawer-section">' +
+    (!canSeeCosts() ? '' :
+    '<div class="drawer-section cost-only">' +
       '<div class="drawer-section-title">💰 Maliyet</div>' +
       '<div class="cost-breakdown">' +
         '<div class="cb-row"><span>Vapi (platform)</span><span>$' + (cost.vapi||0).toFixed(4) + '</span></div>' +
@@ -1247,7 +1255,7 @@ function renderDrawer(call) {
         '<div class="cb-row total"><span>Toplam</span><span>$' + (cost.total||0).toFixed(4) + '</span></div>' +
         (!cost.tts ? '<div class="cb-hint">ElevenLabs maliyeti Vapi tarafından raporlanmıyor — Ayarlarım\'da karakter başı ücreti girerseniz burada tahmini olarak görünür.</div>' : '') +
       '</div>' +
-    '</div>' +
+    '</div>') +
     transcriptHtml +
     '<div class="drawer-section">' +
       '<div class="drawer-section-title">📝 Notlar</div>' +
@@ -1526,8 +1534,8 @@ function renderStats(d) {
     });
   }
 
-  // Maliyet trendi
-  if (d.costTrend && d.costTrend.length) {
+  // Maliyet trendi (yalnızca admin — kart CSS ile gizli, grafik de çizilmez)
+  if (canSeeCosts() && d.costTrend && d.costTrend.length) {
     buildOrUpdateChart('chartCostTrend', 'line', {
       labels: d.costTrend.map(x => x.date.slice(5)),
       datasets: [{
@@ -1650,7 +1658,7 @@ function renderScenarioPerf(scenarios) {
   }
   tbl.innerHTML =
     '<table class="sp-table">' +
-      '<thead><tr><th>Senaryo</th><th>Arama</th><th>Randevu</th><th>Dönüşüm</th><th>Maliyet</th></tr></thead>' +
+      '<thead><tr><th>Senaryo</th><th>Arama</th><th>Randevu</th><th>Dönüşüm</th><th class="cost-only">Maliyet</th></tr></thead>' +
       '<tbody>' +
       scenarios.map(s => {
         const rateCls = s.randevuRate >= 30 ? 'sp-good' : s.randevuRate >= 15 ? 'sp-mid' : 'sp-low';
@@ -1659,7 +1667,7 @@ function renderScenarioPerf(scenarios) {
           '<td>' + s.calls + '</td>' +
           '<td>' + s.randevu + '</td>' +
           '<td><span class="sp-rate ' + rateCls + '">' + s.randevuRate + '%</span></td>' +
-          '<td class="sp-cost">$' + (s.cost || 0).toFixed(2) + '</td>' +
+          '<td class="sp-cost cost-only">$' + (s.cost || 0).toFixed(2) + '</td>' +
           '</tr>';
       }).join('') +
       '</tbody></table>';
@@ -1676,7 +1684,7 @@ function renderSourcePerf(sources) {
   }
   tbl.innerHTML =
     '<table class="sp-table">' +
-      '<thead><tr><th>Kaynak</th><th>Arama</th><th>Randevu</th><th>Dönüşüm</th><th>Maliyet</th></tr></thead>' +
+      '<thead><tr><th>Kaynak</th><th>Arama</th><th>Randevu</th><th>Dönüşüm</th><th class="cost-only">Maliyet</th></tr></thead>' +
       '<tbody>' +
       sources.map(s => {
         const rateCls = s.randevuRate >= 30 ? 'sp-good' : s.randevuRate >= 15 ? 'sp-mid' : 'sp-low';
@@ -1685,7 +1693,7 @@ function renderSourcePerf(sources) {
           '<td>' + s.calls + '</td>' +
           '<td>' + s.randevu + '</td>' +
           '<td><span class="sp-rate ' + rateCls + '">' + s.randevuRate + '%</span></td>' +
-          '<td class="sp-cost">$' + (s.cost || 0).toFixed(2) + '</td>' +
+          '<td class="sp-cost cost-only">$' + (s.cost || 0).toFixed(2) + '</td>' +
           '</tr>';
       }).join('') +
       '</tbody></table>';
@@ -3731,11 +3739,12 @@ function exportCampaignHistoryCsv() {
   const rows = getVisibleCampaignHistoryRows();
   if (!rows.length) { toast('Dışa aktarılacak kampanya yok', 'info'); return; }
 
-  const header = ['Kampanya', 'Senaryo', 'Durum', 'Kişi', 'Arandı', 'Randevu', 'Dönüşüm %', 'Ort. Süre (sn)', 'Maliyet ($)', 'Oluşturulma'];
+  const showCost = canSeeCosts();
+  const header = ['Kampanya', 'Senaryo', 'Durum', 'Kişi', 'Arandı', 'Randevu', 'Dönüşüm %', 'Ort. Süre (sn)', ...(showCost ? ['Maliyet ($)'] : []), 'Oluşturulma'];
   const csvRows = rows.map(r => [
     r.name || '', r.scenarioName || 'Varsayılan', CH_STATUS_LABEL[r.status] || r.status,
     r.totalContacts || 0, r.callsMade || 0, r.randevu || 0, r.randevuRate || 0,
-    Math.round(r.avgDuration || 0), (r.totalCost || 0).toFixed(4),
+    Math.round(r.avgDuration || 0), ...(showCost ? [(r.totalCost || 0).toFixed(4)] : []),
     r.createdAt ? new Date(r.createdAt).toLocaleString('tr-TR') : '',
   ]);
 
@@ -3845,7 +3854,7 @@ function renderCampaignHistoryTable(rows) {
       '<td>' + r.callsMade + '</td>' +
       '<td><span class="sp-rate ' + rdvCls + '">' + r.randevu + ' (%' + r.randevuRate + ')</span></td>' +
       '<td class="dur-cell">' + (r.avgDuration ? fmtDuration(r.avgDuration) : '—') + '</td>' +
-      '<td class="dur-cell">$' + (r.totalCost || 0).toFixed(2) + '</td>' +
+      '<td class="dur-cell cost-only">$' + (r.totalCost || 0).toFixed(2) + '</td>' +
       '<td>' + fmtDateTime(r.createdAt) + '</td>' +
       '<td class="ch-actions">' +
         '<button class="btn-ch-detail" data-id="' + r.id + '">Detay ›</button>' +
@@ -4012,7 +4021,7 @@ function renderCampaignDetail(data) {
     { label: 'Cevaplanan',   value: s.completedCalls + ' (%' + s.answerRate + ')', hl: false },
     { label: 'Randevu',      value: s.randevuCount + ' (%' + s.randevuRate + ')', hl: true },
     { label: 'Ort. Süre',    value: s.avgDuration ? fmtDuration(s.avgDuration) : '—', hl: false },
-    { label: 'Maliyet',      value: '$' + (s.totalCost || 0).toFixed(2), hl: false },
+    ...(canSeeCosts() ? [{ label: 'Maliyet', value: '$' + (s.totalCost || 0).toFixed(2), hl: false }] : []),
   ];
   const kpiHtml = '<div class="cd-kpis">' + kpis.map(k =>
     '<div class="cd-kpi' + (k.hl ? ' hl' : '') + '">' +

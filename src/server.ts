@@ -93,6 +93,7 @@ import {
   findPendingTopup, cleanupStalePendingTopups, healPaidPendingTopups,
 } from './fonzip';
 import { hashPassword, verifyPassword, login, logout, getSessionUser, requireUserAuth, requireAdmin, requireManager, CURRENT_TERMS_VERSION, cleanupExpiredSessions, getSessionIdFromRequest } from './auth';
+import { canSeeCosts, stripCostFields } from './costVisibility';
 import { getFunnelReport, getTeamOverview, buildMorningSummaryText, runMorningSummaries } from './reports';
 import rateLimit from 'express-rate-limit';
 import { generateVapiPrompt, PromptGenInput } from './promptgen';
@@ -493,6 +494,7 @@ app.get('/api/settings/cost-config', requireUserAuth, async (req: Request, res: 
 
 app.put('/api/settings/cost-config', requireUserAuth, async (req: Request, res: Response) => {
   try {
+    if (!canSeeCosts(req.user!.role)) return res.status(403).json({ success: false, error: 'admin_only' });
     const { elevenLabsCostPer1k } = req.body as { elevenLabsCostPer1k?: number | null };
     if (elevenLabsCostPer1k != null && (typeof elevenLabsCostPer1k !== 'number' || elevenLabsCostPer1k < 0)) {
       return res.status(400).json({ success: false, error: 'Geçersiz oran' });
@@ -712,10 +714,17 @@ app.get('/admin', requireAdmin, (_req: Request, res: Response) => {
 // ─── SSE — kullanıcı başına yayın (bir danışman başkasının canlı güncellemesini görmez) ──
 
 const sseClients = new Map<string, Set<Response>>();
+// Bağlanan kullanıcının rolü — admin olmayana maliyet alanları yayınlanmaz
+// (bkz. costVisibility.ts; cost-update olayı ve arama kayıtlarındaki costs).
+const sseUserRole = new Map<string, string>();
 
 function broadcast(userId: string, event: string, data: unknown): void {
   const clients = sseClients.get(userId);
   if (!clients?.size) return;
+  if (!canSeeCosts(sseUserRole.get(userId))) {
+    if (event === 'cost-update') return;
+    data = stripCostFields(data);
+  }
   const msg = `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
   clients.forEach(c => { try { c.write(msg); } catch { clients.delete(c); } });
 }
@@ -729,6 +738,7 @@ app.get('/api/events', requireUserAuth, (req: Request, res: Response) => {
   const userId = req.userId!;
   if (!sseClients.has(userId)) sseClients.set(userId, new Set());
   sseClients.get(userId)!.add(res);
+  sseUserRole.set(userId, req.user!.role);
 
   const heartbeat = setInterval(() => {
     try { res.write(': ping\n\n'); } catch { clearInterval(heartbeat); sseClients.get(userId)?.delete(res); }
@@ -1840,7 +1850,7 @@ app.get('/api/export', requireUserAuth, async (req: Request, res: Response) => {
   try {
     const { dateFrom, dateTo, randevu, ilgi, aksiyon, status, scenarioId } = req.query as Record<string, string>;
     const filters: CallFilters = { dateFrom, dateTo, randevu, ilgi, aksiyon, status, scenarioId };
-    const csv = await exportCSV(req.userId!, filters);
+    const csv = await exportCSV(req.userId!, filters, { includeCosts: canSeeCosts(req.user!.role) });
     res.set({ 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': 'attachment; filename="propcall-export.csv"' });
     return res.send('﻿' + csv);
   } catch (err) {
