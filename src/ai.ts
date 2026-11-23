@@ -27,13 +27,46 @@ export interface CallSummaryResult {
 // olduğunda tavsiye_edilen_aksiyon'u zorla 'Uğraşma'ya ÇEKMİYORUZ — Claude'un kendi ayrıca
 // verdiği tavsiye (varsa) daha fazla bilgi taşıyabilir, onu ezmek riskli.
 //
-// TEK İSTİSNA (Mustafa'nın kararı 2026-11-19, transkript analizi: 584 cevaplanan aramanın
-// 136'sı açılış bitmeden kapandı ve özet bunlara "Ara" yazıyordu; "Aranacaklar" listesinin
-// yarısından fazlası böyle kişilerdi): müşteri "Alo"/"Efendim" dışında hiçbir şey demeden
-// açılış sırasında kapattıysa bu bir ilgi işareti DEĞİL — "Ara" yerine "Bekleme listesine
-// al". Lead kapatılmaz (Uğraşma değil), yalnızca sıcak listeyi kirletmez.
-function enforceSummaryConsistency(summary: CallSummary, interruptedOpening: boolean): CallSummary {
+// İSTİSNALAR — Mustafa'nın kararları, Zeynep'in ilk canlı kampanyasının (1556 arama)
+// transkript analizine dayanır:
+//
+// (a) 2026-11-19: 584 cevaplanan aramanın 136'sı açılış bitmeden kapandı ve özet bunlara
+//     "Ara" yazıyordu; "Aranacaklar" listesinin yarısından fazlası böyle kişilerdi. Müşteri
+//     "Alo"/"Efendim" dışında hiçbir şey demeden kapattıysa bu bir ilgi işareti DEĞİL —
+//     "Ara" yerine "Bekleme listesine al". Lead kapatılmaz, yalnızca sıcak liste kirlenmez.
+//
+// (b) 2026-11-23: randevu_alindi=true işaretli 9 aramanın 4'ü yanlıştı — model STT çöpünü
+//     ("Bulaştı", "Ulaştı"), alaycı bir emlakçıyı ("kaç para vereceksiniz") ve kibar kapanışı
+//     ("sağ ol evlat, iyi günler") kabul saydı. Randevu artık SADECE transkriptte asistanın
+//     geri arama/görüşme teklifinden SONRA müşteriden açık bir onay sözcüğü varsa kalır;
+//     yoksa randevu=false, ilgi en fazla "orta", aksiyon "Ara" (danışman teyit için arasın).
+//     Bu "aleyhe" bir düzeltmedir ama lead kaybolmaz — Aranacaklar'a düşer; Randevular
+//     listesini sahte randevularla doldurmanın bedeli (danışmanın güveni) daha ağırdı.
+//
+// (c) 2026-11-23: ilgi="yok" + aksiyon="Ara" 70 kayıt — hepsi müşterinin asistanın
+//     sorusunu hiç duymadığı aramalar ("Semtte", "Canım" gibi gürültü transkriptleri; (a)
+//     kuralı yalnızca selam sözcüklerini yakaladığı için kaçmışlar). Teklif cümlesine hiç
+//     gelinmemiş VE müşteri tutum bildiren tek kelime etmemişse → ilgi yok, Bekleme.
+//     Ayrıca ilgi="yok" iken "Ara" hiçbir zaman tutarlı değil → Bekleme.
+//
+// (d) 2026-11-23: "Uğraşma" 237 kaydın içinde hiç konuşulmamış aramalar vardı ("Alo. Alo.",
+//     9 sn'de kapanma) — danışman bu kişileri bir daha hiç aramıyordu. Uğraşma yalnızca
+//     müşteri AÇIKÇA reddettiyse (transkriptte ret sözcüğü) ya da aranmak istemiyorsa kalır;
+//     aksi halde Bekleme.
+type HistoryTurn = { role: 'assistant' | 'user'; content: string };
+
+export function enforceSummaryConsistency(summary: CallSummary, history: HistoryTurn[]): CallSummary {
   const fixed = { ...summary, beni_aramayin_talebi: summary.beni_aramayin_talebi === true };
+
+  // (b) randevu: teklif + açık onay şartı
+  if (fixed.randevu_alindi && !confirmsCallbackOffer(history)) {
+    fixed.randevu_alindi = false;
+    if (fixed.ilgi_seviyesi === 'yüksek') fixed.ilgi_seviyesi = 'orta';
+    fixed.tavsiye_edilen_aksiyon = 'Ara';
+    if (!fixed.geri_donus_notu) {
+      fixed.geri_donus_notu = 'Geri arama teklifine net bir onay duyulmadı; danışman teyit için arasın';
+    }
+  }
   if (fixed.randevu_alindi) {
     fixed.ilgi_seviyesi = 'yüksek';
     fixed.ret_nedeni = null;
@@ -43,15 +76,73 @@ function enforceSummaryConsistency(summary: CallSummary, interruptedOpening: boo
     fixed.randevu_alindi = false;
     if (fixed.ilgi_seviyesi === 'yüksek') fixed.ilgi_seviyesi = 'orta';
   }
-  if (interruptedOpening && !fixed.randevu_alindi) {
-    fixed.ilgi_seviyesi = 'yok';
-    if (!fixed.ret_nedeni) fixed.ret_nedeni = 'açılış bitmeden kapattı';
-    if (fixed.tavsiye_edilen_aksiyon === 'Ara') fixed.tavsiye_edilen_aksiyon = 'Bekleme listesine al';
-    if (!fixed.geri_donus_notu && fixed.tavsiye_edilen_aksiyon === 'Bekleme listesine al') {
-      fixed.geri_donus_notu = 'Açılış bitmeden kapattı; farklı bir saatte tekrar denenebilir';
+
+  // (a) + (c) iletişim kurulamadı
+  if (!fixed.randevu_alindi) {
+    const interrupted = isInterruptedOpening(history);
+    const noContact = !interrupted && noContactEstablished(history);
+    if (interrupted || noContact) {
+      fixed.ilgi_seviyesi = 'yok';
+      if (!fixed.ret_nedeni) fixed.ret_nedeni = interrupted ? 'açılış bitmeden kapattı' : 'görüşme kurulamadı';
+      if (fixed.tavsiye_edilen_aksiyon === 'Ara') fixed.tavsiye_edilen_aksiyon = 'Bekleme listesine al';
+      if (!fixed.geri_donus_notu && fixed.tavsiye_edilen_aksiyon === 'Bekleme listesine al') {
+        fixed.geri_donus_notu = interrupted
+          ? 'Açılış bitmeden kapattı; farklı bir saatte tekrar denenebilir'
+          : 'Görüşme kurulamadan kapandı; farklı bir saatte tekrar denenebilir';
+      }
+    }
+    // (c) ilgi yok ⇒ "Ara" tutarsız
+    if (fixed.ilgi_seviyesi === 'yok' && fixed.tavsiye_edilen_aksiyon === 'Ara') {
+      fixed.tavsiye_edilen_aksiyon = 'Bekleme listesine al';
+      if (!fixed.geri_donus_notu) fixed.geri_donus_notu = 'İlgi gösterilmedi ama net bir ret de duyulmadı; farklı bir saatte tekrar denenebilir';
     }
   }
+
+  // (d) Uğraşma yalnızca açık retle
+  if (fixed.tavsiye_edilen_aksiyon === 'Uğraşma' && !fixed.beni_aramayin_talebi && !hasExplicitRefusal(history)) {
+    fixed.tavsiye_edilen_aksiyon = 'Bekleme listesine al';
+    if (!fixed.geri_donus_notu) fixed.geri_donus_notu = 'Net bir ret duyulmadı; farklı bir saatte tekrar denenebilir';
+  }
   return fixed;
+}
+
+// ─── Transkript kalıpları (deterministik, modele güvenmeden) ─────────────────
+const normText = (s: string) =>
+  s.toLocaleLowerCase('tr').replace(/[^a-zçğıöşü ]/g, ' ').replace(/\s+/g, ' ').trim();
+const userText = (history: HistoryTurn[]) => normText(history.filter(m => m.role === 'user').map(m => m.content).join(' '));
+
+// Asistanın somut insan teması teklifi (geri arama / görüşme / ziyaret / tanışma). Açılıştaki
+// "… ile mi görüşüyorum" ve "sizi arıyorum" kasıtlı olarak eşleşmez.
+const OFFER_RE = /(dönüş yap|ulaş(sın|abilir|alım|mas)|ara(sın|yabilir|yalım|yayım|mas)|randevu|görüşme|görüşelim|ziyaret|gez(me|elim|dir)|toplantı|buluş|tanış|kahve|yüz yüze|ofis)/;
+// Açık onay. "olabilir", "peki", "düşüneyim" belirsiz sayılır (prompt kuralıyla aynı).
+const AFFIRM_RE = /\b(evet|olur|yapsın|yapabilir|yapabilirsiniz|arasın|arasınlar|arayabilir|arayabilirsiniz|arayın|ulaşsın|ulaşabilir|ulaşabilirsiniz|ulaşın|bekliyorum|beklerim|gelebilirim|gelirim|gelelim|ayarlayın|ayarlayalım|görüşelim|konuşalım|tabii|tabi|elbette|memnun olurum)\b/;
+const NEG_RE = /\b(değil|hayır|yok|istemiyorum|istemem|gerek yok|olmaz|kalsın|düşün\w*)\b/;
+const CLOSING_RE = /(iyi günler|iyi akşamlar|iyi çalışmalar|görüşürüz|hoşça|sağ ol|sağol|teşekkür|kolay gelsin)/;
+function isAffirmativeTurn(t: string): boolean {
+  if (NEG_RE.test(t)) return false;
+  if (AFFIRM_RE.test(t)) return true;
+  // "tamam" tek başına ancak kapanış cümlesi değilse onaydır ("tamam, iyi günler" değil)
+  return /\btamam\b/.test(t) && !CLOSING_RE.test(t);
+}
+// Asistan teklif ettikten SONRA müşteriden açık onay geldi mi?
+export function confirmsCallbackOffer(history: HistoryTurn[]): boolean {
+  const firstOffer = history.findIndex(m => m.role === 'assistant' && OFFER_RE.test(normText(m.content)));
+  if (firstOffer < 0) return false;
+  return history.slice(firstOffer + 1).some(m => m.role === 'user' && isAffirmativeTurn(normText(m.content)));
+}
+
+// Müşterinin bir tutum bildirdiğini gösteren sözcükler (evet/hayır, mülk, zaman, soru…)
+const STANCE_RE = /\b(evet|hayır|yok|var|istemiyorum|istemem|ilgilenm\w*|düşün\w*|sonra|meşgul\w*|müsait\w*|arama\w*|aramayın|satılık|kiralık|sat\w*|kira\w*|ev|evim|evimiz|daire\w*|arsa\w*|dükkan\w*|tamam|olur|olmaz|teşekkür\w*|bilgi\w*|fiyat\w*|kaç|nereden|numara\w*|kim\w*|hangi|neden|niye)\b/;
+// Teklif cümlesine hiç gelinmedi VE müşteri tutum bildiren tek kelime etmedi.
+export function noContactEstablished(history: HistoryTurn[]): boolean {
+  if (history.some(m => m.role === 'assistant' && OFFER_RE.test(normText(m.content)))) return false;
+  return !STANCE_RE.test(userText(history));
+}
+
+const REFUSAL_RE = /\b(hayır|yok|istemiyorum|istemiyoruz|istemem|ilgilenmiyorum|ilgilenmiyoruz|ilgilenmem|ilgilenmez|gerek yok|lüzum yok|ihtiyaç yok|ihtiyacım yok|ihtiyacımız yok|olmaz|aramayın|arama|rahatsız|satmıyorum|satmıyoruz|satmayacağım|satmayı düşünmüyorum|düşünmüyorum|düşünmüyoruz|kalsın|uğraşma\w*|boş ver|boşver|çalışıyorum|çalışıyoruz|planım yok|planımız yok|defol|kapat\w*)\b/;
+// Müşteri transkriptte açıkça reddetti mi?
+export function hasExplicitRefusal(history: HistoryTurn[]): boolean {
+  return REFUSAL_RE.test(userText(history));
 }
 
 // "Açılışta kapattı": müşteri en fazla iki kez konuştu ve söylediği her şey selam/onay
@@ -295,7 +386,7 @@ doğurur (bu numara BİR DAHA HİÇBİR DANIŞMAN TARAFINDAN aranamaz hale gelir
   } catch {
     throw new Error('Görüşme özeti okunamadı — yapay zeka beklenen biçimde yanıt vermedi.');
   }
-  const summary = enforceSummaryConsistency(normalizeSummary(rawSummary), isInterruptedOpening(history));
+  const summary = enforceSummaryConsistency(normalizeSummary(rawSummary), history);
 
   const inputTokens  = response.usage?.input_tokens  ?? 0;
   const outputTokens = response.usage?.output_tokens ?? 0;
