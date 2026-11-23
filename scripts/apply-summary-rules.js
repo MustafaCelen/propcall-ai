@@ -42,7 +42,11 @@ const key = s => `${s.ilgi_seviyesi}/${s.randevu_alindi}/${s.tavsiye_edilen_aksi
   console.log(`[Rules] değişen arama: ${changed.size}`);
   for (const [t, n] of Object.entries(transitions).sort((a, b) => b[1] - a[1])) console.log(String(n).padStart(5), t);
 
-  // Kampanya kişileri
+  // Kampanya kişileri: her kişinin result alanı, bağlı olduğu aramanın GÜNCEL özetiyle eşitlenir.
+  // Yalnızca bu turda değişenler değil — önceki geriye dönük düzeltmeler (bulgu 21-c, 2026-11-19)
+  // sadece calls tablosuna yazılmıştı; kampanya sonuç paneli hâlâ eski "Ara"ları gösteriyordu.
+  const current = new Map(rows.map(r => [r.id, changed.get(r.id) || r.summary]));
+  const sameSummary = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
   const camps = await pool.query(`SELECT id, contacts FROM campaigns WHERE user_id = $1`, [userId]);
   let campTouched = 0, contactTouched = 0;
   const campUpdates = [];
@@ -50,11 +54,13 @@ const key = s => `${s.ilgi_seviyesi}/${s.randevu_alindi}/${s.tavsiye_edilen_aksi
     const contacts = typeof c.contacts === 'string' ? JSON.parse(c.contacts) : (c.contacts || []);
     let n = 0;
     for (const ct of contacts) {
-      if (ct.vapiCallId && ct.result && changed.has(ct.vapiCallId)) { ct.result = changed.get(ct.vapiCallId); n++; }
+      if (!ct.vapiCallId || !ct.result || !current.has(ct.vapiCallId)) continue;
+      const latest = current.get(ct.vapiCallId);
+      if (!sameSummary(ct.result, latest)) { ct.result = latest; n++; }
     }
     if (n) { campTouched++; contactTouched += n; campUpdates.push({ id: c.id, contacts }); }
   }
-  console.log(`[Rules] kampanya: ${campTouched} kampanyada ${contactTouched} kişi sonucu güncellenecek`);
+  console.log(`[Rules] kampanya: ${campTouched} kampanyada ${contactTouched} kişi sonucu aramanın güncel özetiyle eşitlenecek`);
 
   if (apply) {
     const client = await pool.connect();
