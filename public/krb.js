@@ -58,14 +58,20 @@
     root().innerHTML = `
       <div class="krb-head"><div><h2>${id ? esc(s.title || 'KRB') : 'Yeni KRB'}</h2><span class="td-sub">Haritada konumu işaretle, emsal alanını çiz, mülk bilgilerini gir.</span></div>
         <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">${fizbotBadge()}<button class="krb-btn ghost" id="krbBack">← Listeye dön</button></div></div>
+      <div class="krb-steps" id="krbSteps">
+        <span data-step="pin">1. Haritada konumu işaretle</span>
+        <span data-step="area">2. Emsal alanını çiz (isteğe bağlı, yoksa 600 m)</span>
+        <span data-step="m2">3. Net m² gir</span>
+        <span data-step="fetch">4. Emsalleri getir</span>
+      </div>
       <div class="krb-editor">
         <div class="krb-card">
-          <h3>Konu mülk</h3>
+          <h3>Konu mülk <span class="krb-req-note">* zorunlu</span></h3>
           <div class="krb-form">
             ${inp('title', 'Başlık', 'text', 'placeholder="Etiler 3+1 — Ahmet Bey"').replace('<div>', '<div class="full">')}
             ${inp('adres', 'Adres / site', 'text', 'placeholder="Mahalle, sokak, apartman"').replace('<div>', '<div class="full">')}
             ${inp('ilce', 'İlçe')}${inp('mahalle', 'Mahalle')}
-            ${inp('net_m2', 'Net m²', 'number', 'min="15" max="2000"')}${inp('brut_m2', 'Brüt m²', 'number', 'min="15" max="3000"')}
+            ${inp('net_m2', 'Net m² *', 'number', 'min="15" max="2000" required')}${inp('brut_m2', 'Brüt m²', 'number', 'min="15" max="3000"')}
             ${inp('oda', 'Oda', 'text', 'placeholder="3+1"')}${inp('kat', 'Kat', 'text', 'placeholder="4, bahçe, giriş…"')}
             ${inp('toplam_kat', 'Toplam kat', 'number')}${inp('bina_yasi', 'Bina yaşı', 'number', 'min="0"')}
             <div><label>Cephe</label>${sel('cephe', [['', '—'], ['güney', 'Güney'], ['kuzey', 'Kuzey'], ['doğu', 'Doğu'], ['batı', 'Batı'], ['köşe', 'Köşe']])}</div>
@@ -76,9 +82,9 @@
             ${inp('notlar', 'Not', 'text').replace('<div>', '<div class="full">')}
           </div>
           <div class="krb-actions">
-            <button class="krb-btn" id="krbSave">Kaydet</button>
-            <button class="krb-btn ghost" id="krbFetch" ${id ? '' : 'disabled title="Önce kaydet"'}>Emsalleri getir (Fizbot)</button>
-            <button class="krb-btn ghost" id="krbPool" ${id ? '' : 'disabled'}>Havuzdan yükle</button>
+            <button class="krb-btn ghost" id="krbSave">Kaydet</button>
+            <button class="krb-btn" id="krbFetch">Emsalleri getir (Fizbot)</button>
+            <button class="krb-btn ghost" id="krbPool">Havuzdan yükle</button>
           </div>
           <div class="krb-progress" id="krbProgress"><div class="krb-progress-bar"><i id="krbProgressBar"></i></div><div class="krb-progress-txt" id="krbProgressTxt"></div></div>
           <div class="krb-msg" id="krbMsg"></div>
@@ -99,8 +105,27 @@
     root().querySelector('#krbPool').onclick = loadPool;
     root().querySelector('#krbAddrBtn').onclick = searchAddress;
     root().querySelector('#krbAddrQ').onkeydown = e => { if (e.key === 'Enter') searchAddress(); };
+    root().querySelector('.krb-form').addEventListener('input', updateSteps);
     initMap();
+    updateSteps();
     if (id) loadPool();
+  }
+
+  // Adım rehberi: hangi zorunlu bilgi eksik, hangi adım tamam — buton basılınca da aynı metinle uyarır.
+  function missingInfo() {
+    const miss = [];
+    if (!S.marker) miss.push('haritada konumu işaretle (haritaya tıkla ya da adres ara)');
+    const m2 = root().querySelector('.krb-form')?.elements.net_m2?.value;
+    if (!m2) miss.push('net m² gir');
+    return miss;
+  }
+  function updateSteps() {
+    const st = root().querySelector('#krbSteps'); if (!st) return;
+    const m2 = root().querySelector('.krb-form')?.elements.net_m2?.value;
+    st.querySelector('[data-step="pin"]').classList.toggle('done', !!S.marker);
+    st.querySelector('[data-step="area"]').classList.toggle('done', !!(S.drawn && S.drawn.getLayers().length));
+    st.querySelector('[data-step="m2"]').classList.toggle('done', !!m2);
+    st.querySelector('[data-step="fetch"]').classList.toggle('done', S.comps.length > 0);
   }
 
   function msg(text, kind) { const m = root().querySelector('#krbMsg'); m.textContent = text; m.className = 'krb-msg ' + (kind || ''); }
@@ -127,8 +152,8 @@
       edit: { featureGroup: S.drawn, remove: true },
     });
     map.addControl(drawControl);
-    map.on(L.Draw.Event.CREATED, e => { S.drawn.clearLayers(); S.drawn.addLayer(e.layer); if (S.circle) { map.removeLayer(S.circle); S.circle = null; } });
-    map.on(L.Draw.Event.DELETED, () => { if (!S.drawn.getLayers().length) showCircle(); });
+    map.on(L.Draw.Event.CREATED, e => { S.drawn.clearLayers(); S.drawn.addLayer(e.layer); if (S.circle) { map.removeLayer(S.circle); S.circle = null; } updateSteps(); });
+    map.on(L.Draw.Event.DELETED, () => { if (!S.drawn.getLayers().length) showCircle(); updateSteps(); });
     // Çizim/düzenleme sırasında harita tıklamaları pin koymasın.
     map.on(L.Draw.Event.DRAWSTART, () => { S.drawing = true; });
     map.on(L.Draw.Event.DRAWSTOP, () => { setTimeout(() => { S.drawing = false; }, 0); });
@@ -150,6 +175,7 @@
     } else S.marker.setLatLng([lat, lng]);
     if (!S.drawn.getLayers().length) showCircle();
     if (reverse) reverseGeocode({ lat, lng });
+    updateSteps();
   }
   async function reverseGeocode(ll) {
     try {
@@ -181,7 +207,8 @@
   function formData() {
     const f = root().querySelector('.krb-form'); const d = {};
     for (const k of FIELDS) { const el = f.elements[k]; if (el) d[k] = el.value === '' ? null : el.value; }
-    if (!S.marker) throw new Error('Haritada konumu işaretle');
+    const miss = missingInfo();
+    if (miss.length) throw new Error('Eksik bilgi: ' + miss.join(' ve ') + '.');
     const ll = S.marker.getLatLng(); d.lat = ll.lat; d.lng = ll.lng; d.search_area = drawnPolygon();
     return d;
   }
@@ -194,15 +221,15 @@
       S.subject = isNew ? await api('/api/krb/subjects', { method: 'POST', body: JSON.stringify(d) })
                         : await api('/api/krb/subjects/' + S.subject.id, { method: 'PUT', body: JSON.stringify(d) });
       msg('Kaydedildi ✓', 'ok');
-      root().querySelector('#krbFetch').disabled = false; root().querySelector('#krbFetch').title = ''; root().querySelector('#krbPool').disabled = false;
       root().querySelector('.krb-head h2').textContent = S.subject.title || 'KRB';
-    } catch (e) { msg(e.message, 'err'); }
+      return true;
+    } catch (e) { msg(e.message, 'err'); return false; }
     finally { setBusy('krbSave', false); }
   }
   async function fetchFromFizbot() {
     msg('', '');
     try {
-      await save(); if (!S.subject.id) return;
+      if (!(await save())) return;
       S.busy = true; setBusy('krbFetch', true, 'Getiriliyor');
       progress('Fizbot\'a bağlanılıyor…', 0, 4);
       const d = await api(`/api/krb/subjects/${S.subject.id}/comparables/fetch`, { method: 'POST', body: '{}' });
@@ -216,6 +243,7 @@
     } finally { S.busy = false; setBusy('krbFetch', false); }
   }
   async function loadPool() {
+    if (!S.subject.id) { if (!(await save())) return; }
     try { setBusy('krbPool', true, 'Yükleniyor'); S.comps = await api(`/api/krb/subjects/${S.subject.id}/comparables`); renderComps(); }
     catch (e) { msg(e.message, 'err'); } finally { setBusy('krbPool', false); }
   }
@@ -242,6 +270,7 @@
     }
     if (S.marker) bounds.push(S.marker.getLatLng());
     if (bounds.length > 1) S.map.fitBounds(bounds, { padding: [30, 30] });
+    updateSteps();
     const wrap = root().querySelector('#krbComps');
     if (!S.comps.length) { wrap.innerHTML = '<div class="krb-empty">Bu alanda havuzda emsal yok. "Emsalleri getir (Fizbot)" ile çek.</div>'; return; }
     const sorted = [...S.comps].sort((a, b) => a.distance_m - b.distance_m);

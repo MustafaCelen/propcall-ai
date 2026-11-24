@@ -12,6 +12,11 @@
 .krb-table tr.clickable:hover td{background:var(--s2)}
 .krb-table .num{text-align:right;font-variant-numeric:tabular-nums}
 .krb-empty{color:var(--txm);padding:30px;text-align:center;background:var(--s1);border:1px dashed var(--border);border-radius:12px}
+.krb-steps{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px}
+.krb-steps span{font-size:12px;padding:5px 10px;border-radius:999px;background:var(--s2);color:var(--tx2);border:1px solid var(--border)}
+.krb-steps span.done{background:var(--primary-dim);color:var(--primary);border-color:transparent}
+.krb-steps span.done::before{content:"✓ "}
+.krb-req-note{font-size:11px;font-weight:400;color:var(--txm);margin-left:6px}
 .krb-editor{display:grid;grid-template-columns:360px minmax(0,1fr);gap:18px;align-items:start}
 .krb-card{background:var(--s1);border:1px solid var(--border);border-radius:12px;padding:16px}
 .krb-card h3{margin:0 0 10px;font-size:14px;font-weight:700}
