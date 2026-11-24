@@ -21,7 +21,7 @@
   <div class="adm-header">
     <div class="adm-logo">🏷️</div>
     <div class="adm-title">KRB Veri Yönetimi</div>
-    <div class="adm-sub">Ofis kapanış verisi (Databank) içe aktarımı ve kapsam istatistikleri — sadece yöneticiler</div>
+    <div class="adm-sub">Fizbot bağlantısı, emsal getirme denemesi ve ofis kapanış verisi (içe aktarım yalnızca yöneticiler)</div>
   </div>
 
   <div class="adm-topbar">
@@ -33,7 +33,7 @@
     </div>
   </div>
 
-  <div class="adm-card">
+  <div class="adm-card" id="importCard">
     <div class="adm-section-title">📥 Databank.xlsx içe aktar</div>
     <div class="adm-field-hint" style="margin-bottom:10px">
       Dosya tarayıcıda okunur, yalnızca satırlar sunucuya gider. Beklenen sütunlar: Tarih · Satıldı/Kiralandı · Cinsi ·
@@ -129,7 +129,8 @@ async function checkSession() {
   const r = await fetch('/api/auth/session');
   if (!r.ok) { location.href = '/login?next=' + encodeURIComponent(location.pathname); return; }
   const s = await r.json().catch(() => null);
-  if (!s || !s.data || s.data.role !== 'admin') { location.href = '/'; return; }
+  if (!s || !s.data) { location.href = '/'; return; }
+  if (s.data.role !== 'admin') { $('importCard').style.display = 'none'; }
   loadStats();
 }
 

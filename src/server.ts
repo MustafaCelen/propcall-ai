@@ -715,8 +715,9 @@ app.get('/admin', requireAdmin, (_req: Request, res: Response) => {
   res.sendFile(path.join(__dirname, '..', 'public', 'admin.html'));
 });
 
-// KRB veri yönetimi (Databank içe aktarımı, kapsam istatistikleri) — admin.
-app.get('/krb-admin', requireAdmin, (_req: Request, res: Response) => {
+// KRB veri yönetimi — Fizbot bağlantısı ve emsal denemesi danışman başına (her danışman girer);
+// Databank içe aktarımı kartı sayfa içinde yalnızca admin'e gösterilir, API'si zaten requireAdmin.
+app.get('/krb-admin', requireUserAuth, (_req: Request, res: Response) => {
   res.sendFile(path.join(__dirname, '..', 'public', 'krb-admin.html'));
 });
 
