@@ -4,9 +4,9 @@ const assert = require('assert');
 const E = require('../../dist/krb/engine.js');
 
 const NOW = new Date('2026-11-25T00:00:00Z');
-const SUB = { lat: 41.0810, lng: 29.0330, net_m2: 110, oda: '3+1', kat: '3', toplam_kat: 6, bina_yasi: 10, asansor: true, otopark: true, site: false };
+const SUB = { lat: 41.0810, lng: 29.0330, net_m2: 110, mahalle: 'Etiler', oda: '3+1', kat: '3', toplam_kat: 6, bina_yasi: 10, asansor: true, otopark: true, site: false };
 const comp = (id, over = {}) => ({
-  id, kind: 'passive', lat: 41.0812, lng: 29.0335, net_m2: 110, brut_m2: 130, oda: '3+1', kat: '3', toplam_kat: 6, bina_yasi: 10,
+  id, kind: 'passive', lat: 41.0812, lng: 29.0335, mahalle: 'Etiler Mahallesi', net_m2: 110, brut_m2: 130, oda: '3+1', kat: '3', toplam_kat: 6, bina_yasi: 10,
   asansor: true, otopark: true, site: false, price: 22_000_000, price_date: '2026-10-15', days_on_market: 30, ...over,
 });
 let passed = 0;
