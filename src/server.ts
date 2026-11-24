@@ -93,6 +93,7 @@ import {
   findPendingTopup, cleanupStalePendingTopups, healPaidPendingTopups,
 } from './fonzip';
 import { hashPassword, verifyPassword, login, logout, getSessionUser, requireUserAuth, requireAdmin, requireManager, CURRENT_TERMS_VERSION, cleanupExpiredSessions, getSessionIdFromRequest } from './auth';
+import krbRouter from './krb/routes';
 import { canSeeCosts, stripCostFields } from './costVisibility';
 import { getFunnelReport, getTeamOverview, buildMorningSummaryText, runMorningSummaries } from './reports';
 import rateLimit from 'express-rate-limit';
@@ -154,6 +155,9 @@ app.use(express.urlencoded({ extended: false }));
 app.use(express.static(path.join(__dirname, '..', 'public'), {
   setHeaders: (res) => res.setHeader('Cache-Control', 'no-cache'),
 }));
+
+// KRB (Karşılaştırmalı Rayiç Bedel) değerleme modülü — kendi router'ında (src/krb/routes.ts).
+app.use('/api/krb', krbRouter);
 
 // ─── DANIŞMAN AUTH (e-posta + şifre) ─────────────────────────────────────────
 
@@ -709,6 +713,11 @@ app.post('/api/admin/users/:id/balance', requireAdmin, async (req: Request, res:
 
 app.get('/admin', requireAdmin, (_req: Request, res: Response) => {
   res.sendFile(path.join(__dirname, '..', 'public', 'admin.html'));
+});
+
+// KRB veri yönetimi (Databank içe aktarımı, kapsam istatistikleri) — admin.
+app.get('/krb-admin', requireAdmin, (_req: Request, res: Response) => {
+  res.sendFile(path.join(__dirname, '..', 'public', 'krb-admin.html'));
 });
 
 // ─── SSE — kullanıcı başına yayın (bir danışman başkasının canlı güncellemesini görmez) ──

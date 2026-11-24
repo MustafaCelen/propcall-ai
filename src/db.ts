@@ -1,4 +1,5 @@
 import { Pool } from 'pg';
+import { initKrbSchema } from './krb/schema';
 
 // max:3 önceden Neon serverless'in düşük bağlantı limitine karşı savunmaydı — proje o
 // zamandan beri Railway'in kendi (self-hosted tarzı) Postgres'ine taşındı, sunucunun
@@ -520,6 +521,7 @@ export async function initDb(): Promise<void> {
   for (let attempt = 1; attempt <= INIT_RETRIES; attempt++) {
     try {
       await pool.query(ddl);
+      await initKrbSchema(pool); // KRB değerleme modülü tabloları (src/krb/schema.ts)
       return;
     } catch (err: any) {
       const msg = String(err?.message ?? err);

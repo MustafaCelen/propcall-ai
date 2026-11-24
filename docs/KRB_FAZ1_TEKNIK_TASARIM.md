@@ -176,10 +176,28 @@ Fizbot'ta bugünkü emsallerle elle KRB yapar; satış fiyatı ay bazında KFE i
 MAPE hesaplanır. Bu, motorun hedefi (≤%8) gerçekçi mi sorusunu 2 günde cevaplar ve danışmanların
 "hangi emsali neden seçtiği" düzeltme tablosunun ilk değerlerini verir.
 
-## 12. Kararlar / sorular
+## 12. Kararlar (Mustafa, 2026-11-24)
 
-- Harita: Leaflet + OpenStreetMap (ücretsiz) mi, Google Maps (anahtar + ücret, Places ile adres
-  arama daha iyi) mi? Öneri: Faz 1 Leaflet, adres arama Nominatim.
-- PDF için puppeteer konteyner boyutunu ~300 MB artırır; kabul mü? Alternatif: tarayıcıda yazdır
-  (daha zayıf).
-- Faz 0'ı yürütecek 3 danışman.
+- **Harita: Leaflet + OpenStreetMap**, adres arama Nominatim. Memnun kalınmazsa Google'a (ücretli)
+  geçilir; harita katmanı soyutlanır (tek dosya `public/krb-map.js`).
+- **Emsal alanı haritada ÇİZİLİR** (Leaflet-Geoman ya da Leaflet.draw ile çokgen/dikdörtgen):
+  danışman konu mülkün pinini koyar, emsal aranacak alanı elle çizer (sokaklar arası, cadde
+  sınırı, site). Akış: çokgen → sınır kutusu Fizbot `bounds` filtresine → dönen ilanlar
+  point-in-polygon ile çokgene kırpılır → puanlamada mesafe yine pinden ölçülür. Çokgen
+  `krb_subjects.search_area` (GeoJSON) olarak saklanır, raporda haritayla basılır ("emsaller bu
+  alandan seçildi"). Çizim yoksa varsayılan: pin etrafında 600 m daire. Aynı alanı tekrar
+  kullanmak için "alanı kaydet" (ofis havuzunda isimli alanlar: "Etiler üst", "Bebek sahil").
+- **PDF: Chromium (puppeteer)**, konteyner büyümesi kabul.
+- **Faz 0 (taban çizgisi) danışmansız**, Mustafa + Claude yürütür: 20 kapanış seçilir, Fizbot'tan
+  bugünkü emsallerle motor çalıştırılır, KFE ile taşınan satış fiyatıyla MAPE ölçülür.
+
+## 13. EVDS erişimi (doğrulandı 2026-11-24)
+
+Eski `evds2…/service/evds` adresi kapalı (302 → evds3). Çalışan biçim:
+```
+GET https://evds3.tcmb.gov.tr/igmevdsms-dis/series=TP.KFE.TR10&startDate=01-01-2026&endDate=24-11-2026&type=json
+Header: key: <EVDS_API_KEY>
+→ {"totalCount":10,"items":[{"Tarih":"2026-1","TP_KFE_TR10":"196.70000000"}, …]}
+```
+Seriler: `TP.KFE.TR` (Türkiye), `TP.KFE.TR10` (İstanbul), `TP.FG.J0` (TÜFE; aylık için frequency
+parametresi ayarlanacak). Anahtar prod ve staging'de `EVDS_API_KEY` olarak tanımlı.

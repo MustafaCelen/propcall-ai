@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>KRB Veri Yönetimi — PropCall AI</title>
+  <link rel="stylesheet" href="style.css" />
+  <style>
+    html,body{height:100%;overflow-y:auto}
+    body{background:var(--bg);min-height:100vh;padding:40px 20px}
+    .krb-stat-row{display:flex;flex-wrap:wrap;gap:12px;margin:10px 0 16px}
+    .krb-stat{background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:10px 14px;min-width:120px}
+    .krb-stat b{display:block;font-size:20px}
+    .krb-stat span{font-size:12px;color:var(--txm)}
+    pre.krb-log{background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:10px;font-size:12px;max-height:220px;overflow:auto;white-space:pre-wrap}
+  </style>
+</head>
+<body>
+<div class="adm-wrap wide">
+
+  <div class="adm-header">
+    <div class="adm-logo">🏷️</div>
+    <div class="adm-title">KRB Veri Yönetimi</div>
+    <div class="adm-sub">Ofis kapanış verisi (Databank) içe aktarımı ve kapsam istatistikleri — sadece yöneticiler</div>
+  </div>
+
+  <div class="adm-topbar">
+    <span></span>
+    <div class="adm-topbar-links">
+      <a class="adm-back" href="/">← Uygulama</a>
+      <a class="adm-back" href="/admin">Kullanıcılar</a>
+      <button class="adm-logout" id="btnLogout">Çıkış</button>
+    </div>
+  </div>
+
+  <div class="adm-card">
+    <div class="adm-section-title">📥 Databank.xlsx içe aktar</div>
+    <div class="adm-field-hint" style="margin-bottom:10px">
+      Dosya tarayıcıda okunur, yalnızca satırlar sunucuya gider. Beklenen sütunlar: Tarih · Satıldı/Kiralandı · Cinsi ·
+      İl/İlçe · Semt/Mahalle · Adres · Açıklama · Fiyatı. Yalnızca <b>satılmış konutlar</b> alınır; aynı satır ikinci kez
+      yüklenirse atlanır. m², oda, kat, yaş "Açıklama" metninden çıkarılır.
+    </div>
+    <div class="adm-form-err" id="impErr"></div>
+    <div class="adm-form-ok" id="impOk"></div>
+    <div class="adm-form-row">
+      <div class="adm-form-field">
+        <label class="adm-mini-label">Excel dosyası</label>
+        <input type="file" id="xlsxFile" accept=".xlsx,.xls" />
+      </div>
+      <div class="adm-form-field">
+        <label class="adm-mini-label">Sayfalar (virgülle; boş = hepsi)</label>
+        <input type="text" id="sheetNames" placeholder="2025, 2026" value="2025, 2026" />
+      </div>
+      <button class="adm-btn" id="btnImport" disabled>İçe aktar</button>
+    </div>
+    <pre class="krb-log" id="impLog" style="display:none"></pre>
+  </div>
+
+  <div class="adm-card">
+    <div class="adm-section-title">📊 Kapsam (satılmış daireler)</div>
+    <div class="adm-form-row" style="margin-bottom:6px">
+      <div class="adm-form-field">
+        <label class="adm-mini-label">Başlangıç</label>
+        <input type="month" id="statSince" value="2025-01" />
+      </div>
+      <button class="adm-btn" id="btnStats">Yenile</button>
+    </div>
+    <div class="krb-stat-row" id="statCards"></div>
+    <table class="adm-table">
+      <thead><tr><th>İlçe</th><th class="adm-num">n</th><th class="adm-num">Medyan TL/m²</th><th class="adm-num">Ç1</th><th class="adm-num">Ç3</th></tr></thead>
+      <tbody id="ilceBody"><tr><td colspan="5" class="adm-table-empty">Yükleniyor...</td></tr></tbody>
+    </table>
+  </div>
+
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const fmt = n => n == null ? '–' : Number(n).toLocaleString('tr-TR');
+
+async function checkSession() {
+  const r = await fetch('/api/auth/session');
+  if (!r.ok) { location.href = '/login?next=' + encodeURIComponent(location.pathname); return; }
+  const s = await r.json().catch(() => null);
+  if (!s || !s.data || s.data.role !== 'admin') { location.href = '/'; return; }
+  loadStats();
+}
+
+$('btnLogout').onclick = async () => { await fetch('/api/auth/logout', { method: 'POST' }); location.href = '/login'; };
+$('xlsxFile').onchange = () => { $('btnImport').disabled = !$('xlsxFile').files.length; };
+
+function cellStr(v) { return v == null ? '' : String(v); }
+function cellDate(v) {
+  if (v instanceof Date && !isNaN(v)) return v.toISOString().slice(0, 10);
+  const s = cellStr(v).trim();
+  return s || null;
+}
+
+// Databank satırı: [sıra, Tarih, Satıldı/Kiralandı, Cinsi, İl/İlçe, Semt/Mahalle, Adres, Açıklama, Fiyatı]
+function sheetToRows(ws) {
+  const aoa = XLSX.utils.sheet_to_json(ws, { header: 1, raw: true, cellDates: true, defval: null });
+  const rows = [];
+  let headerSeen = false;
+  for (const r of aoa) {
+    if (!r || r.length < 9) continue;
+    if (!headerSeen) { if (r.some(c => cellStr(c).trim() === 'Tarih')) headerSeen = true; continue; }
+    if (!r[2]) continue;
+    rows.push({ tarih: cellDate(r[1]), islem: cellStr(r[2]), cins: cellStr(r[3]), ilce: cellStr(r[4]), mahalle: cellStr(r[5]),
+                adres: cellStr(r[6]), aciklama: cellStr(r[7]), fiyat: typeof r[8] === 'number' ? r[8] : (cellStr(r[8]) || null) });
+  }
+  return rows;
+}
+
+$('btnImport').onclick = async () => {
+  $('impErr').textContent = ''; $('impOk').textContent = '';
+  const file = $('xlsxFile').files[0]; if (!file) return;
+  const want = $('sheetNames').value.split(',').map(s => s.trim()).filter(Boolean);
+  const log = $('impLog'); log.style.display = 'block'; log.textContent = 'Dosya okunuyor…\n';
+  try {
+    const wb = XLSX.read(await file.arrayBuffer(), { type: 'array', cellDates: true });
+    const names = wb.SheetNames.filter(n => !want.length || want.includes(n));
+    if (!names.length) throw new Error('Seçilen sayfa bulunamadı. Dosyadaki sayfalar: ' + wb.SheetNames.join(', '));
+    let rows = [];
+    for (const n of names) { const part = sheetToRows(wb.Sheets[n]); log.textContent += `${n}: ${part.length} satır\n`; rows = rows.concat(part); }
+    log.textContent += `Sunucuya gönderiliyor: ${rows.length} satır…\n`;
+    $('btnImport').disabled = true;
+    const r = await fetch('/api/krb/closings/import', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ rows }) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok || !j.success) throw new Error(j.error || ('HTTP ' + r.status));
+    const d = j.data;
+    log.textContent += `Eklendi ${d.inserted} · zaten vardı ${d.skippedDuplicate} · satış/konut değil ${d.skippedNotSale} · fiyat/tarih yok ${d.skippedNoPrice}\n`;
+    $('impOk').textContent = `${d.inserted} kapanış eklendi.`;
+    loadStats();
+  } catch (e) { $('impErr').textContent = e.message; log.textContent += 'HATA: ' + e.message + '\n'; }
+  finally { $('btnImport').disabled = false; }
+};
+
+async function loadStats() {
+  const since = $('statSince').value ? $('statSince').value + '-01' : '';
+  const r = await fetch('/api/krb/closings/stats' + (since ? '?since=' + since : ''));
+  const j = await r.json().catch(() => null);
+  if (!r.ok || !j || !j.success) { $('ilceBody').innerHTML = '<tr><td colspan="5" class="adm-table-empty">Yüklenemedi</td></tr>'; return; }
+  const d = j.data;
+  $('statCards').innerHTML = [
+    ['Satılmış daire', d.total], ['m² bilinen', d.withM2], ['TL/m² hesaplanan', d.withTlM2], ['Yaş bilinen', d.withAge], ['Kat bilinen', d.withFloor],
+  ].map(([l, v]) => `<div class="krb-stat"><b>${fmt(v)}</b><span>${l}</span></div>`).join('');
+  $('ilceBody').innerHTML = d.byIlce.length
+    ? d.byIlce.map(x => `<tr><td>${x.ilce || '–'}</td><td class="adm-num">${x.n}</td><td class="adm-num">${fmt(x.medianTlM2)}</td><td class="adm-num">${fmt(x.q1)}</td><td class="adm-num">${fmt(x.q3)}</td></tr>`).join('')
+    : '<tr><td colspan="5" class="adm-table-empty">Henüz kapanış yok</td></tr>';
+}
+$('btnStats').onclick = loadStats;
+checkSession();
+</script>
+</body>
+</html>
