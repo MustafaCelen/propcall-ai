@@ -360,7 +360,7 @@
       setBusy('krbReport', true, 'Rapor hazırlanıyor');
       const d = await api(`/api/krb/subjects/${S.subject.id}/reports`, { method: 'POST', body: JSON.stringify({ selectedIds: S.selectedIds, premiumPct: S.premium / 100, premiumNote: S.premiumNote }) });
       out.className = 'krb-msg ok';
-      out.innerHTML = `Rapor v${d.version} kaydedildi. <a href="${d.viewUrl}" target="_blank" rel="noopener">Raporu aç</a> · paylaşım linki 90 gün geçerli, "Yazdır / PDF" ile dosyaya kaydedilir.`;
+      out.innerHTML = `Rapor v${d.version} kaydedildi. <a href="${d.viewUrl}" target="_blank" rel="noopener">Raporu aç</a> · <a href="/api/krb/reports/${d.id}/pdf">PDF indir</a> · paylaşım linki 90 gün geçerli.`;
       window.open(d.viewUrl, '_blank');
       loadReportList();
     } catch (e) { out.className = 'krb-msg err'; out.textContent = e.message; }
@@ -370,7 +370,7 @@
     const el = root().querySelector('#krbReportList'); if (!el) return;
     try {
       const list = await api('/api/krb/reports?subjectId=' + S.subject.id);
-      el.innerHTML = list.length ? `<div class="td-sub" style="margin-bottom:4px">Önceki raporlar</div>` + list.map(r => `<div class="krb-val-row"><span>v${r.version} · ${new Date(r.created_at).toLocaleDateString('tr-TR')} · ${esc(r.confidence || '')} · ${r.viewed_count || 0} görüntülenme</span><b>${fmt(Math.round(r.value))} ₺ <a href="/krb/r/${r.share_token}" target="_blank" rel="noopener">aç</a></b></div>`).join('') : '';
+      el.innerHTML = list.length ? `<div class="td-sub" style="margin-bottom:4px">Önceki raporlar</div>` + list.map(r => `<div class="krb-val-row"><span>v${r.version} · ${new Date(r.created_at).toLocaleDateString('tr-TR')} · ${esc(r.confidence || '')} · ${r.viewed_count || 0} görüntülenme</span><b>${fmt(Math.round(r.value))} ₺ <a href="/krb/r/${r.share_token}" target="_blank" rel="noopener">aç</a> · <a href="/api/krb/reports/${r.id}/pdf">PDF</a></b></div>`).join('') : '';
     } catch (_) { el.innerHTML = ''; }
   }
 })();
