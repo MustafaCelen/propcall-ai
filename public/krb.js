@@ -340,7 +340,9 @@
         <div class="krb-prem"><label>Şerefiye %</label><input type="number" id="krbPrem" step="1" min="-30" max="30" value="${S.premium}"><textarea id="krbPremNote" placeholder="Gerekçe (rapora yazılır)">${esc(S.premiumNote)}</textarea></div>
         ${v.confidenceNotes.length ? `<div class="krb-warn">${v.confidenceNotes.map(esc).join(' · ')}</div>` : ''}
         ${v.warnings.length ? `<div class="krb-warn">${v.warnings.map(esc).join(' · ')}</div>` : ''}
-        <div class="krb-actions"><button class="krb-btn" id="krbReport" disabled title="Rapor bir sonraki adımda">Rapor oluştur</button></div>
+        <div class="krb-actions"><button class="krb-btn" id="krbReport">Rapor oluştur</button></div>
+        <div id="krbReportOut" class="krb-msg"></div>
+        <div id="krbReportList" style="margin-top:10px"></div>
       </div></div>`;
     wrap.querySelectorAll('input[type=checkbox][data-id]').forEach(cb => cb.onchange = () => {
       const set = new Set(S.selectedIds || []); cb.checked ? set.add(cb.dataset.id) : set.delete(cb.dataset.id); S.selectedIds = [...set]; valuateNow();
@@ -348,5 +350,27 @@
     wrap.querySelector('#krbAutoSel').onclick = () => { S.selectedIds = null; valuateNow(); };
     const prem = wrap.querySelector('#krbPrem'); prem.onchange = () => { S.premium = Number(prem.value) || 0; valuateNow(); };
     wrap.querySelector('#krbPremNote').onchange = e => { S.premiumNote = e.target.value; };
+    wrap.querySelector('#krbReport').onclick = createReport;
+    loadReportList();
+  }
+
+  async function createReport() {
+    const out = root().querySelector('#krbReportOut'); out.className = 'krb-msg';
+    try {
+      setBusy('krbReport', true, 'Rapor hazırlanıyor');
+      const d = await api(`/api/krb/subjects/${S.subject.id}/reports`, { method: 'POST', body: JSON.stringify({ selectedIds: S.selectedIds, premiumPct: S.premium / 100, premiumNote: S.premiumNote }) });
+      out.className = 'krb-msg ok';
+      out.innerHTML = `Rapor v${d.version} kaydedildi. <a href="${d.viewUrl}" target="_blank" rel="noopener">Raporu aç</a> · paylaşım linki 90 gün geçerli, "Yazdır / PDF" ile dosyaya kaydedilir.`;
+      window.open(d.viewUrl, '_blank');
+      loadReportList();
+    } catch (e) { out.className = 'krb-msg err'; out.textContent = e.message; }
+    finally { setBusy('krbReport', false); }
+  }
+  async function loadReportList() {
+    const el = root().querySelector('#krbReportList'); if (!el) return;
+    try {
+      const list = await api('/api/krb/reports?subjectId=' + S.subject.id);
+      el.innerHTML = list.length ? `<div class="td-sub" style="margin-bottom:4px">Önceki raporlar</div>` + list.map(r => `<div class="krb-val-row"><span>v${r.version} · ${new Date(r.created_at).toLocaleDateString('tr-TR')} · ${esc(r.confidence || '')} · ${r.viewed_count || 0} görüntülenme</span><b>${fmt(Math.round(r.value))} ₺ <a href="/krb/r/${r.share_token}" target="_blank" rel="noopener">aç</a></b></div>`).join('') : '';
+    } catch (_) { el.innerHTML = ''; }
   }
 })();

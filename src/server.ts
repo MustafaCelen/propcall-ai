@@ -93,7 +93,7 @@ import {
   findPendingTopup, cleanupStalePendingTopups, healPaidPendingTopups,
 } from './fonzip';
 import { hashPassword, verifyPassword, login, logout, getSessionUser, requireUserAuth, requireAdmin, requireManager, CURRENT_TERMS_VERSION, cleanupExpiredSessions, getSessionIdFromRequest } from './auth';
-import krbRouter, { setKrbBroadcaster } from './krb/routes';
+import krbRouter, { setKrbBroadcaster, renderSharedReport } from './krb/routes';
 import { canSeeCosts, stripCostFields } from './costVisibility';
 import { getFunnelReport, getTeamOverview, buildMorningSummaryText, runMorningSummaries } from './reports';
 import rateLimit from 'express-rate-limit';
@@ -158,6 +158,14 @@ app.use(express.static(path.join(__dirname, '..', 'public'), {
 
 // KRB (Karşılaştırmalı Rayiç Bedel) değerleme modülü — kendi router'ında (src/krb/routes.ts).
 app.use('/api/krb', krbRouter);
+// KRB raporu paylaşım linki: oturum gerekmez, token 90 gün geçerli, görüntülenme sayılır.
+app.get('/krb/r/:token', async (req: Request, res: Response) => {
+  try {
+    const html = await renderSharedReport(String(req.params.token));
+    if (!html) return res.status(404).send('<h1>Rapor bulunamadı ya da süresi dolmuş</h1>');
+    res.set('Cache-Control', 'no-store'); return res.type('html').send(html);
+  } catch (err) { return res.status(500).send('Rapor görüntülenemedi'); }
+});
 
 // ─── DANIŞMAN AUTH (e-posta + şifre) ─────────────────────────────────────────
 
