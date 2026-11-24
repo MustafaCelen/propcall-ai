@@ -174,6 +174,26 @@
       </div>
     </div>
 
+    <div class="adm-card" id="fizbotCard">
+      <div class="adm-section-title">🏷️ Fizbot bağlantısı (KRB değerleme)</div>
+      <div class="adm-field-hint" style="margin-bottom:10px">
+        KRB emsal aramaları kendi Fizbot hesabınızla yapılır. Telefonunuza gelen tek kullanımlık kodu girin; parola saklanmaz,
+        bağlantı 30 gün geçerlidir ve süresi dolunca burada yenilersiniz. Rapor başına en fazla 100 ilan, günde 20 getirme.
+      </div>
+      <div class="adm-field-status" id="fzStatus" style="margin-bottom:8px">Durum yükleniyor…</div>
+      <div class="adm-row">
+        <div class="adm-col"><label class="adm-mini-label">Telefon</label><input type="tel" id="fzPhone" placeholder="5xx xxx xx xx" /></div>
+        <div class="adm-col"><label class="adm-mini-label">Kanal</label><select id="fzChannel"><option value="SMS">SMS</option><option value="WHATSAPP">WhatsApp</option></select></div>
+        <div class="adm-col" style="align-self:flex-end"><button class="adm-save-btn" id="fzSend" type="button">1. Kod gönder</button></div>
+      </div>
+      <div class="adm-row" style="margin-top:8px">
+        <div class="adm-col"><label class="adm-mini-label">Gelen kod</label><input type="text" id="fzCode" placeholder="123456" inputmode="numeric" /></div>
+        <div class="adm-col" style="align-self:flex-end"><button class="adm-save-btn" id="fzConnect" type="button">2. Bağlan</button></div>
+        <div class="adm-col" style="align-self:flex-end"><button class="adm-logout" id="fzDisconnect" type="button">Bağlantıyı kes</button></div>
+      </div>
+      <div class="adm-field-status" id="statusFizbot"></div>
+    </div>
+
     <div class="adm-card">
       <div class="adm-section-title">🎙️ Transkripsiyon (STT)</div>
       <div class="adm-row">
@@ -693,6 +713,40 @@ async function loadCostConfig() {
   $('elCostPer1k').value = j.data.elevenLabsCostPer1k ?? '';
   updateVoicePreviewCost();
 }
+
+// ─── Fizbot bağlantısı (KRB) — OTP ile, danışman başına ───
+async function fzApi(path, opts) {
+  const r = await fetch(path, Object.assign({ headers: { 'Content-Type': 'application/json' } }, opts || {}));
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok || !j.success) throw new Error(j.error || ('HTTP ' + r.status));
+  return j.data;
+}
+function fzMsg(text, ok) { const s = $('statusFizbot'); s.textContent = text; s.className = 'adm-field-status' + (text ? (ok ? ' ok' : ' err') : ''); }
+async function loadFizbotStatus() {
+  try {
+    const s = await fzApi('/api/krb/fizbot/status');
+    $('fzStatus').textContent = s.connected
+      ? `✓ Bağlı: ${s.label || ''} · süre sonu ${s.expiresAt ? new Date(s.expiresAt).toLocaleDateString('tr-TR') : '?'} · bugün ${s.dailyFetches || 0}/${s.dailyLimit} getirme`
+      : 'Bağlı değil — telefonunuzu girip kod isteyin.';
+    $('fzStatus').className = 'adm-field-status' + (s.connected ? ' ok' : '');
+  } catch (e) { $('fzStatus').textContent = 'Durum alınamadı: ' + e.message; }
+}
+$('fzSend').addEventListener('click', async () => {
+  const btn = $('fzSend'); fzMsg('', true); btn.disabled = true; const old = btn.textContent; btn.textContent = 'Gönderiliyor…';
+  try { const d = await fzApi('/api/krb/fizbot/otp', { method: 'POST', body: JSON.stringify({ phone: $('fzPhone').value, channel: $('fzChannel').value }) });
+        fzMsg(`✓ Kod gönderildi (${d.channel === 'WHATSAPP' ? 'WhatsApp' : 'SMS'}, ${d.phone}). Gelen kodu girip "Bağlan"a basın.`, true); $('fzCode').focus(); }
+  catch (e) { fzMsg('✗ ' + e.message, false); } finally { btn.disabled = false; btn.textContent = old; }
+});
+$('fzConnect').addEventListener('click', async () => {
+  const btn = $('fzConnect'); fzMsg('', true); btn.disabled = true; const old = btn.textContent; btn.textContent = 'Bağlanıyor…';
+  try { const d = await fzApi('/api/krb/fizbot/connect', { method: 'POST', body: JSON.stringify({ phone: $('fzPhone').value, code: $('fzCode').value }) });
+        fzMsg(`✓ Bağlandı: ${d.label || ''}`, true); $('fzCode').value = ''; loadFizbotStatus(); }
+  catch (e) { fzMsg('✗ ' + e.message, false); } finally { btn.disabled = false; btn.textContent = old; }
+});
+$('fzDisconnect').addEventListener('click', async () => {
+  try { await fzApi('/api/krb/fizbot', { method: 'DELETE' }); fzMsg('Bağlantı kesildi.', true); loadFizbotStatus(); } catch (e) { fzMsg('✗ ' + e.message, false); }
+});
+loadFizbotStatus();
 
 $('btnSaveElCost').addEventListener('click', async () => {
   const btn = $('btnSaveElCost');

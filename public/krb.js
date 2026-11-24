@@ -28,7 +28,7 @@
     if (!f) return '';
     return f.connected
       ? `<span class="krb-badge ok">● Fizbot bağlı · ${esc(f.label || '')} · bugün ${f.dailyFetches || 0}/${f.dailyLimit}</span>`
-      : `<a class="krb-badge warn" href="/krb-admin" style="text-decoration:none">○ Fizbot bağlı değil — bağlan</a>`;
+      : `<a class="krb-badge warn" href="/settings" style="text-decoration:none">○ Fizbot bağlı değil — Ayarlarım'dan bağlan</a>`;
   }
 
   function renderList() {
@@ -238,7 +238,7 @@
       S.comps = d.comparables; renderComps(); S.fizbot = await api('/api/krb/fizbot/status').catch(() => S.fizbot);
     } catch (e) {
       progress('', 0, 0);
-      if (e.code === 'not_connected' || e.code === 'token_expired') msg(e.message + ' — bağlantı için /krb-admin sayfasını kullan.', 'err');
+      if (e.code === 'not_connected' || e.code === 'token_expired') msg(e.message + ' — bağlantı için Ayarlarım sayfasını kullan.', 'err');
       else msg(e.message, 'err');
     } finally { S.busy = false; setBusy('krbFetch', false); }
   }
