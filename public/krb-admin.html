@@ -98,17 +98,17 @@ function cellDate(v) {
 }
 
 // Databank satırı: [sıra, Tarih, Satıldı/Kiralandı, Cinsi, İl/İlçe, Semt/Mahalle, Adres, Açıklama, Fiyatı]
-function sheetToRows(ws) {
+function sheetToRows(ws, sheetName) {
   const aoa = XLSX.utils.sheet_to_json(ws, { header: 1, raw: true, cellDates: true, defval: null });
   const rows = [];
   let headerSeen = false;
-  for (const r of aoa) {
-    if (!r || r.length < 9) continue;
-    if (!headerSeen) { if (r.some(c => cellStr(c).trim() === 'Tarih')) headerSeen = true; continue; }
-    if (!r[2]) continue;
-    rows.push({ tarih: cellDate(r[1]), islem: cellStr(r[2]), cins: cellStr(r[3]), ilce: cellStr(r[4]), mahalle: cellStr(r[5]),
+  aoa.forEach((r, idx) => {
+    if (!r || r.length < 9) return;
+    if (!headerSeen) { if (r.some(c => cellStr(c).trim() === 'Tarih')) headerSeen = true; return; }
+    if (!r[2]) return;
+    rows.push({ rowRef: sheetName + ':' + (idx + 1), tarih: cellDate(r[1]), islem: cellStr(r[2]), cins: cellStr(r[3]), ilce: cellStr(r[4]), mahalle: cellStr(r[5]),
                 adres: cellStr(r[6]), aciklama: cellStr(r[7]), fiyat: typeof r[8] === 'number' ? r[8] : (cellStr(r[8]) || null) });
-  }
+  });
   return rows;
 }
 
@@ -122,13 +122,19 @@ $('btnImport').onclick = async () => {
     const names = wb.SheetNames.filter(n => !want.length || want.includes(n));
     if (!names.length) throw new Error('Seçilen sayfa bulunamadı. Dosyadaki sayfalar: ' + wb.SheetNames.join(', '));
     let rows = [];
-    for (const n of names) { const part = sheetToRows(wb.Sheets[n]); log.textContent += `${n}: ${part.length} satır\n`; rows = rows.concat(part); }
-    log.textContent += `Sunucuya gönderiliyor: ${rows.length} satır…\n`;
+    for (const n of names) { const part = sheetToRows(wb.Sheets[n], n); log.textContent += `${n}: ${part.length} satır\n`; rows = rows.concat(part); }
     $('btnImport').disabled = true;
-    const r = await fetch('/api/krb/closings/import', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ rows }) });
-    const j = await r.json().catch(() => ({}));
-    if (!r.ok || !j.success) throw new Error(j.error || ('HTTP ' + r.status));
-    const d = j.data;
+    // Sunucunun genel gövde sınırı küçük (256 KB) — 300'erlik parçalar halinde gönderilir;
+    // aynı satır tekrar gelse import_key ile atlanır, yarıda kesilirse yeniden yüklemek güvenli.
+    const CHUNK = 300, d = { inserted: 0, skippedDuplicate: 0, skippedNotSale: 0, skippedNoPrice: 0 };
+    for (let i = 0; i < rows.length; i += CHUNK) {
+      const part = rows.slice(i, i + CHUNK);
+      log.textContent += `Gönderiliyor ${i + 1}–${i + part.length} / ${rows.length}…\n`;
+      const r = await fetch('/api/krb/closings/import', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ rows: part }) });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok || !j.success) throw new Error(j.error || ('HTTP ' + r.status));
+      for (const k of Object.keys(d)) d[k] += j.data[k] || 0;
+    }
     log.textContent += `Eklendi ${d.inserted} · zaten vardı ${d.skippedDuplicate} · satış/konut değil ${d.skippedNotSale} · fiyat/tarih yok ${d.skippedNoPrice}\n`;
     $('impOk').textContent = `${d.inserted} kapanış eklendi.`;
     loadStats();

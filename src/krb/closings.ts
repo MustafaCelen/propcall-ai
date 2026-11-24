@@ -16,6 +16,7 @@ export interface ClosingRow {
   adres: string;
   aciklama: string;
   fiyat: string | number | null;
+  rowRef?: string;          // "sayfa:satırNo" — aynı içerikli iki gerçek satış (aynı projede aynı ay aynı fiyat) ayrı kalsın diye
 }
 
 export interface ParsedDescription {
@@ -70,8 +71,11 @@ export function parseDescription(d: string | null | undefined, refYear = new Dat
   return r;
 }
 
+// Yeniden içe aktarımda aynı satır atlanır. Anahtar satır konumunu (rowRef) içerir: Databank'ta
+// birebir aynı içerikli satırlar gerçek ayrı satışlar (ilk ölçümde 1.403 satırın 46'sı), içerik
+// bazlı anahtar bunları yutuyordu.
 function importKey(row: ClosingRow, month: string, price: number): string {
-  return crypto.createHash('sha1').update([month, row.ilce, row.mahalle, row.adres, row.aciklama, price].join('|')).digest('hex').slice(0, 24);
+  return crypto.createHash('sha1').update([row.rowRef ?? '', month, row.ilce, row.mahalle, row.adres, row.aciklama, price].join('|')).digest('hex').slice(0, 24);
 }
 
 export interface ImportSummary { total: number; inserted: number; skippedDuplicate: number; skippedNotSale: number; skippedNoPrice: number; }
