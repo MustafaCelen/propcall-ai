@@ -114,6 +114,16 @@ export async function initKrbSchema(pool: Pool): Promise<void> {
     -- Mustafa'nın kararı 2026-11-24: ana kaynak Sahibinden; diğer portallar aynı ilanın kopyası.
     ALTER TABLE krb_comparables ADD COLUMN IF NOT EXISTS portal TEXT;
     ALTER TABLE krb_comparables ADD COLUMN IF NOT EXISTS portal_id TEXT;
+    -- detail_level: 'quick' (yalnızca hızlı görünüm: fiyat, m², oda, kat) | 'full' (detay + fiyat geçmişi).
+    -- fz_*: Fizbot'un kendi rekabet verileri (Mustafa 2026-11-25: elemede kullanılacak) — fiyat oranı
+    -- (LOW/FAIR/HIGH, benzerlerine göre %), benzerler arası sıra, taze/yorgun benzer sayısı, ilk fiyata göre değişim.
+    ALTER TABLE krb_comparables ADD COLUMN IF NOT EXISTS detail_level TEXT NOT NULL DEFAULT 'full';
+    ALTER TABLE krb_comparables ADD COLUMN IF NOT EXISTS fz_pricing_ratio TEXT;
+    ALTER TABLE krb_comparables ADD COLUMN IF NOT EXISTS fz_pricing_ratio_pct NUMERIC;
+    ALTER TABLE krb_comparables ADD COLUMN IF NOT EXISTS fz_similars_position INT;
+    ALTER TABLE krb_comparables ADD COLUMN IF NOT EXISTS fz_similars_fresh INT;
+    ALTER TABLE krb_comparables ADD COLUMN IF NOT EXISTS fz_similars_tired INT;
+    ALTER TABLE krb_comparables ADD COLUMN IF NOT EXISTS fz_price_change_pct NUMERIC;
     CREATE UNIQUE INDEX IF NOT EXISTS krb_comparables_source_ref ON krb_comparables(office_id, source, source_ref) WHERE source_ref IS NOT NULL;
     CREATE INDEX IF NOT EXISTS krb_comparables_geo ON krb_comparables(office_id, lat, lng);
 

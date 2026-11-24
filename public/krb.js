@@ -275,11 +275,15 @@
     if (!S.comps.length) { wrap.innerHTML = '<div class="krb-empty">Bu alanda havuzda emsal yok. "Emsalleri getir (Fizbot)" ile çek.</div>'; return; }
     const sorted = [...S.comps].sort((a, b) => a.distance_m - b.distance_m);
     wrap.innerHTML = `<div class="krb-card"><h3>Emsaller (${S.comps.length})</h3>
-      <table class="krb-table"><thead><tr><th>Tür</th><th>Kaynak</th><th>Mahalle</th><th class="num">Net / Brüt m²</th><th>Oda</th><th>Kat</th><th class="num">Yaş</th><th class="num">Fiyat (₺)</th><th class="num">₺/m²</th><th>Tarih</th><th class="num">Mesafe</th><th></th></tr></thead>
-      <tbody>${sorted.map(c => { const m2 = c.net_m2 || c.brut_m2; const tl = m2 ? Math.round(c.price / m2) : null; return `<tr>
+      <div class="td-sub" style="margin-bottom:8px">Fiyat oranı: Fizbot'un benzerlerine göre pahalılık yorumu (− ucuz, + pahalı). Sıra: benzerleri arasında fiyat sırası. Gün: piyasada kaldığı gün. Detay sütunu "hızlı" olanlar yalnızca özet bilgiyle geldi.</div>
+      <table class="krb-table"><thead><tr><th>Tür</th><th>Kaynak</th><th>Mahalle</th><th class="num">Net / Brüt m²</th><th>Oda</th><th>Kat</th><th class="num">Yaş</th><th class="num">Fiyat (₺)</th><th class="num">₺/m²</th><th class="num">Fiyat oranı</th><th class="num">Sıra</th><th class="num">Gün</th><th>Tarih</th><th class="num">Mesafe</th><th>Detay</th><th></th></tr></thead>
+      <tbody>${sorted.map(c => { const m2 = c.net_m2 || c.brut_m2; const tl = m2 ? Math.round(c.price / m2) : null;
+        const pr = c.fz_pricing_ratio_pct != null ? `<span title="${esc(c.fz_pricing_ratio || '')}" style="color:${c.fz_pricing_ratio_pct > 0.05 ? '#b45309' : c.fz_pricing_ratio_pct < -0.05 ? '#15803d' : 'inherit'}">${c.fz_pricing_ratio_pct > 0 ? '+' : ''}${Math.round(c.fz_pricing_ratio_pct * 100)}%</span>` : '–';
+        return `<tr>
         <td><span class="krb-kind ${c.kind}">${KIND[c.kind][0]}</span></td><td>${esc((c.portal || '').replace(' TR', ''))}</td><td>${esc(c.mahalle || '')}</td>
         <td class="num">${fmt(c.net_m2)} / ${fmt(c.brut_m2)}</td><td>${esc(c.oda || '')}</td><td>${esc(c.kat || '')}${c.toplam_kat ? '/' + c.toplam_kat : ''}</td>
-        <td class="num">${c.bina_yasi ?? ''}</td><td class="num">${fmt(c.price)}</td><td class="num">${fmt(tl)}</td><td>${(c.price_date || '').slice(0, 10)}</td>
-        <td class="num">${fmt(c.distance_m)} m</td><td>${c.source_url ? `<a href="${c.source_url}" target="_blank" rel="noopener">aç</a>` : ''}</td></tr>`; }).join('')}</tbody></table></div>`;
+        <td class="num">${c.bina_yasi ?? ''}</td><td class="num">${fmt(c.price)}</td><td class="num">${fmt(tl)}</td>
+        <td class="num">${pr}</td><td class="num">${c.fz_similars_position ?? '–'}</td><td class="num">${c.days_on_market ?? '–'}</td><td>${(c.price_date || '').slice(0, 10)}</td>
+        <td class="num">${fmt(c.distance_m)} m</td><td>${c.detail_level === 'full' ? 'tam' : 'hızlı'}</td><td>${c.source_url ? `<a href="${c.source_url}" target="_blank" rel="noopener">aç</a>` : ''}</td></tr>`; }).join('')}</tbody></table></div>`;
   }
 })();

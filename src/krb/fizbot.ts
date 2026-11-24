@@ -13,9 +13,12 @@ import { Bounds, GeoPolygon, LatLng, boundsAround, boundsOfPolygon, haversineMet
 import { DEFAULT_OFFICE_ID } from './schema';
 
 const ENDPOINT = 'https://zeus.fizbot.net/graphql';
-export const MAX_LISTINGS = 100;        // rapor başına Fizbot'tan alınacak en fazla ilan
+export const MAX_LISTINGS = 150;        // rapor başına Fizbot'tan hızlı görünümle alınacak en fazla ilan (4 toplu çağrı)
 export const DAILY_FETCH_LIMIT = 20;    // danışman başına günlük getirme
-const DETAIL_LIMIT = 25;                // tam detay + geçmiş çekilecek en fazla ilan
+const DETAIL_LIMIT = 40;                // tam detay + geçmiş çekilecek en fazla ilan (m²'ye en yakınlar önce)
+// Mustafa 2026-11-25: "sayıyı artırmak lazım, sonradan eleme yapacağız" → hızlı görünümden gelen
+// tüm uygun ilanlar 'quick' düzeyinde havuza yazılır (fiyat, m², oda, kat, Fizbot rekabet verileri),
+// detay bütçesi (kat/toplam kat, yaş, net/brüt, fiyat geçmişi) en yakın 40'a harcanır.
 const DELAY_MS = [800, 1500];           // çağrılar arası bekleme aralığı
 const PASSIVE_MONTHS = 12;              // pasif ilan: son 12 ayda yayından kalkanlar
 const DEFAULT_RADIUS_M = 600;
@@ -147,6 +150,10 @@ interface QuickNode {
   id: number; area: number | null; floor: number | null; room: number | null; livingroom: number | null; price_converted: number | null;
   days_on_market: number | null; unpublished_at: string | null; county: string | null; district: string | null; latitude: number; longitude: number;
   tenure?: { id: string }; type?: { id: string; value?: string }; source?: { id?: string; value?: string }; meta?: { url?: string };
+  // Fizbot rekabet verileri: fiyat oranı (benzerlerine göre pahalı/ucuz, ör. 'HIGH' +0.34), benzerler arası sıra,
+  // taze/yorgun benzer sayısı, ilk fiyata göre değişim, m² fiyatı.
+  pricing_ratio?: string | null; pricing_ratio_percentage?: number | null; similars_position?: number | null;
+  cnt_similars_fresh?: number | null; cnt_similars_tired?: number | null; price_change_percentage?: number | null; m2_price_converted?: number | null;
 }
 
 async function quickView(token: string, ids: number[]): Promise<QuickNode[]> {
@@ -238,16 +245,23 @@ export async function fetchComparables(userId: string, area: FetchArea, filter: 
   // Portal filtresi detaydan ÖNCE: kopya ilanlara detay bütçesi harcanmaz.
   const portalOk = typeOk.filter(q => !q.source?.id || portals.has(String(q.source.id)));
   const skippedPortal = typeOk.length - portalOk.length;
-  const shortlisted = portalOk.slice(0, DETAIL_LIMIT);
+  // Detay önceliği: m²'ye yakınlık, sonra mesafe. Geri kalanı 'quick' düzeyinde yine havuza girer.
+  const distOf = new Map(candidates.map(c => [c.id, c.dist]));
+  const m2Gap = (q: QuickNode) => (filter.netM2 && q.area ? Math.abs(q.area - filter.netM2) / filter.netM2 : 1);
+  const shortlisted = [...portalOk].sort((a, b) => m2Gap(a) - m2Gap(b) || (distOf.get(a.id) ?? 0) - (distOf.get(b.id) ?? 0));
+  const detailSet = new Set(shortlisted.slice(0, DETAIL_LIMIT).map(q => q.id));
 
   let upserted = 0, detailed = 0;
   for (const [i, q] of shortlisted.entries()) {
-    onProgress(`İlan detayları alınıyor (${i + 1}/${shortlisted.length})`, 3, 4);
-    await sleep(jitter());
+    const full = detailSet.has(q.id);
+    if (full) onProgress(`İlan detayları alınıyor (${i + 1}/${Math.min(DETAIL_LIMIT, shortlisted.length)})`, 3, 4);
     let d: DetailNode | null = null, h: HistoryRow[] = [];
-    try { d = await detail(token, q.id); detailed++; } catch (err) { console.warn('[KRB/Fizbot] detay alınamadı', q.id, (err as Error).message); }
+    if (full) {
+      await sleep(jitter());
+      try { d = await detail(token, q.id); detailed++; } catch (err) { console.warn('[KRB/Fizbot] detay alınamadı', q.id, (err as Error).message); }
+    }
     const kind = kindOf.get(q.id) ?? (q.unpublished_at ? 'passive' : 'active');
-    if (kind === 'passive') { try { await sleep(jitter()); h = await history(token, q.id); } catch { /* geçmiş yoksa unpublished_at ile devam */ } }
+    if (full && kind === 'passive') { try { await sleep(jitter()); h = await history(token, q.id); } catch { /* geçmiş yoksa unpublished_at ile devam */ } }
     const lastPriceChange = h.filter(x => x.type === 'PRICE').sort((a, b) => b.created_at.localeCompare(a.created_at))[0];
     const unpub = h.filter(x => x.type === 'UNPUBLISH').sort((a, b) => b.created_at.localeCompare(a.created_at))[0];
     const price = (lastPriceChange?.new_value ? Number(lastPriceChange.new_value) : null) ?? d?.price ?? q.price_converted;
@@ -260,23 +274,30 @@ export async function fetchComparables(userId: string, area: FetchArea, filter: 
     const raw = sanitizeRaw({ quick: q, detail: d ? { ...d, listingMeta: undefined } : null, history: h });
     await pool.query(
       `INSERT INTO krb_comparables (id, office_id, source, source_ref, kind, tenure, property_type, lat, lng, ilce, mahalle, net_m2, brut_m2, oda, kat,
-         toplam_kat, bina_yasi, price, first_price, price_date, published_at, unpublished_at, days_on_market, source_url, fetched_at, raw, portal, portal_id)
-       VALUES ($1,$2,'fizbot',$3,$4,'sale','daire',$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,NOW(),$22,$23,$24)
+         toplam_kat, bina_yasi, price, first_price, price_date, published_at, unpublished_at, days_on_market, source_url, fetched_at, raw, portal, portal_id,
+         detail_level, fz_pricing_ratio, fz_pricing_ratio_pct, fz_similars_position, fz_similars_fresh, fz_similars_tired, fz_price_change_pct)
+       VALUES ($1,$2,'fizbot',$3,$4,'sale','daire',$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,NOW(),$22,$23,$24,$25,$26,$27,$28,$29,$30,$31)
        ON CONFLICT (office_id, source, source_ref) WHERE source_ref IS NOT NULL DO UPDATE SET
+         detail_level=CASE WHEN EXCLUDED.detail_level='full' OR krb_comparables.detail_level='full' THEN 'full' ELSE 'quick' END,
+         fz_pricing_ratio=COALESCE(EXCLUDED.fz_pricing_ratio, krb_comparables.fz_pricing_ratio), fz_pricing_ratio_pct=COALESCE(EXCLUDED.fz_pricing_ratio_pct, krb_comparables.fz_pricing_ratio_pct),
+         fz_similars_position=COALESCE(EXCLUDED.fz_similars_position, krb_comparables.fz_similars_position), fz_similars_fresh=COALESCE(EXCLUDED.fz_similars_fresh, krb_comparables.fz_similars_fresh),
+         fz_similars_tired=COALESCE(EXCLUDED.fz_similars_tired, krb_comparables.fz_similars_tired), fz_price_change_pct=COALESCE(EXCLUDED.fz_price_change_pct, krb_comparables.fz_price_change_pct),
          portal=COALESCE(EXCLUDED.portal, krb_comparables.portal), portal_id=COALESCE(EXCLUDED.portal_id, krb_comparables.portal_id),
          kind=EXCLUDED.kind, net_m2=COALESCE(EXCLUDED.net_m2, krb_comparables.net_m2), brut_m2=COALESCE(EXCLUDED.brut_m2, krb_comparables.brut_m2),
          oda=COALESCE(EXCLUDED.oda, krb_comparables.oda), kat=COALESCE(EXCLUDED.kat, krb_comparables.kat), toplam_kat=COALESCE(EXCLUDED.toplam_kat, krb_comparables.toplam_kat),
          bina_yasi=COALESCE(EXCLUDED.bina_yasi, krb_comparables.bina_yasi), price=EXCLUDED.price, first_price=COALESCE(EXCLUDED.first_price, krb_comparables.first_price),
-         price_date=EXCLUDED.price_date, unpublished_at=EXCLUDED.unpublished_at, days_on_market=EXCLUDED.days_on_market, source_url=COALESCE(EXCLUDED.source_url, krb_comparables.source_url),
-         fetched_at=NOW(), raw=EXCLUDED.raw`,
+         price_date=EXCLUDED.price_date, unpublished_at=EXCLUDED.unpublished_at, days_on_market=COALESCE(EXCLUDED.days_on_market, krb_comparables.days_on_market), source_url=COALESCE(EXCLUDED.source_url, krb_comparables.source_url),
+         fetched_at=NOW(), raw=CASE WHEN EXCLUDED.detail_level='quick' AND krb_comparables.detail_level='full' THEN krb_comparables.raw ELSE EXCLUDED.raw END`,
       ['cmp_' + crypto.createHash('sha1').update(`fizbot:${q.id}`).digest('hex').slice(0, 20), officeId, String(q.id), kind,
        d?.latitude ?? q.latitude, d?.longitude ?? q.longitude, d?.county ?? q.county, d?.district ?? q.district,
        d?.net_area ?? null, d?.gross_area ?? d?.area ?? q.area ?? null,
        d && d.room_count != null ? `${d.room_count}+${d.living_room_count ?? 1}` : (q.room != null ? `${q.room}+${q.livingroom ?? 1}` : null),
        d?.floor != null ? String(d.floor) : (q.floor != null ? String(q.floor) : null), d?.total_floor ?? null,
        d?.age ?? (d?.construction_year ? new Date().getFullYear() - d.construction_year : null),
-       price, firstPrice, priceDate, toDate(d?.published_at), toDate(d?.unpublished_at) ?? toDate(q.unpublished_at), d ? null : q.days_on_market, url, JSON.stringify(raw),
-       d?.source ?? q.source?.value ?? null, q.source?.id != null ? String(q.source.id) : null],
+       price, firstPrice, priceDate, toDate(d?.published_at), toDate(d?.unpublished_at) ?? toDate(q.unpublished_at), q.days_on_market ?? null, url, JSON.stringify(raw),
+       d?.source ?? q.source?.value ?? null, q.source?.id != null ? String(q.source.id) : null,
+       full && d ? 'full' : 'quick', q.pricing_ratio ?? null, q.pricing_ratio_percentage ?? null, q.similars_position ?? null,
+       q.cnt_similars_fresh ?? null, q.cnt_similars_tired ?? null, q.price_change_percentage ?? null],
     );
     upserted++;
   }
