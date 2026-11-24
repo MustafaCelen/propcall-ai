@@ -110,6 +110,10 @@ export async function initKrbSchema(pool: Pool): Promise<void> {
       fetched_at     TIMESTAMPTZ DEFAULT NOW(),
       raw            JSONB
     );
+    -- portal: ilanın geldiği site (Fizbot kaynak sözlüğü: 40001 Sahibinden TR, 40002 HepsiEmlak TR …).
+    -- Mustafa'nın kararı 2026-11-24: ana kaynak Sahibinden; diğer portallar aynı ilanın kopyası.
+    ALTER TABLE krb_comparables ADD COLUMN IF NOT EXISTS portal TEXT;
+    ALTER TABLE krb_comparables ADD COLUMN IF NOT EXISTS portal_id TEXT;
     CREATE UNIQUE INDEX IF NOT EXISTS krb_comparables_source_ref ON krb_comparables(office_id, source, source_ref) WHERE source_ref IS NOT NULL;
     CREATE INDEX IF NOT EXISTS krb_comparables_geo ON krb_comparables(office_id, lat, lng);
 

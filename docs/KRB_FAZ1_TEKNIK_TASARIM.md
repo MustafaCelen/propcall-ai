@@ -141,6 +141,12 @@ Yetki: mevcut requireUserAuth; kapanış içe aktarımı ve doğruluk panosu adm
    24 ay grafiği; "Raporu oluştur".
 6. **Ayarlarım → Fizbot bağlantısı** — telefon, kanal (SMS/WhatsApp), kod; durum ve süre.
 
+Mustafa'nın ilk deneme geri bildirimi (2026-11-24, staging; bağlantı ve getirme çalıştı): süreç
+"smooth ve gözlemlenebilir" değil → ürün ekranlarında ZORUNLU: butonlara basıldığında anında durum
+(devre dışı + dönen simge), OTP adımlarında onay mesajı ("kod gönderildi → kodu gir → bağlandı ✓"),
+emsal getirmede ilerleme göstergesi (arama → hızlı görünüm → detay 12/25 → havuz) ve bitişte özet.
+Kaynak filtresi: varsayılan yalnızca Sahibinden (diğer portallar kopya); ekranda kaynak seçimi.
+
 ## 8. Rapor
 
 HTML şablon (`src/krb/report/template.ts`) → puppeteer PDF (Railway'de chromium; alternatif:

@@ -97,7 +97,7 @@
     </div>
     <pre class="krb-log" id="tsLog" style="display:none"></pre>
     <table class="adm-table" id="tsTable" style="display:none">
-      <thead><tr><th>Tür</th><th>Mahalle</th><th class="adm-num">Net/Brüt m²</th><th>Oda</th><th>Kat</th><th class="adm-num">Yaş</th><th class="adm-num">Fiyat</th><th class="adm-num">TL/m²</th><th>Tarih</th><th class="adm-num">Mesafe</th><th>İlan</th></tr></thead>
+      <thead><tr><th>Tür</th><th>Kaynak</th><th>Mahalle</th><th class="adm-num">Net/Brüt m²</th><th>Oda</th><th>Kat</th><th class="adm-num">Yaş</th><th class="adm-num">Fiyat</th><th class="adm-num">TL/m²</th><th>Tarih</th><th class="adm-num">Mesafe</th><th>İlan</th></tr></thead>
       <tbody id="tsBody"></tbody>
     </table>
   </div>
@@ -241,11 +241,11 @@ $('tsRun').onclick = async () => {
     log.textContent += `Konu mülk ${s.id}. Fizbot'tan getiriliyor (1–2 dk sürebilir)…\n`;
     const d = await api(`/api/krb/subjects/${s.id}/comparables/fetch`, { method: 'POST', body: '{}' });
     const m = d.summary;
-    log.textContent += `Arama: aktif ${m.searched.active}, pasif ${m.searched.passive} · alanda ${m.inArea} · detay ${m.detailed} · havuza yazılan ${m.upserted}\nHavuzda alandaki emsal: ${d.comparables.length}\n`;
+    log.textContent += `Arama: aktif ${m.searched.active}, pasif ${m.searched.passive} · alanda ${m.inArea} · kaynak dışı atlanan ${m.skippedPortal} · detay ${m.detailed} · havuza yazılan ${m.upserted}\nHavuzda alandaki emsal: ${d.comparables.length}\n`;
     const body = $('tsBody'); body.innerHTML = '';
     for (const c of d.comparables) {
       const m2 = c.net_m2 || c.brut_m2; const tl = m2 ? Math.round(c.price / m2) : null;
-      body.insertAdjacentHTML('beforeend', `<tr><td>${c.kind === 'active' ? 'Aktif' : c.kind === 'passive' ? 'Pasif' : 'Satıldı'}</td><td>${c.mahalle || ''}</td><td class="adm-num">${c.net_m2 || '–'} / ${c.brut_m2 || '–'}</td><td>${c.oda || ''}</td><td>${c.kat || ''}${c.toplam_kat ? '/' + c.toplam_kat : ''}</td><td class="adm-num">${c.bina_yasi ?? ''}</td><td class="adm-num">${fmt(c.price)}</td><td class="adm-num">${fmt(tl)}</td><td>${(c.price_date || '').slice(0, 10)}</td><td class="adm-num">${c.distance_m} m</td><td>${c.source_url ? `<a href="${c.source_url}" target="_blank" rel="noopener">aç</a>` : ''}</td></tr>`);
+      body.insertAdjacentHTML('beforeend', `<tr><td>${c.kind === 'active' ? 'Aktif' : c.kind === 'passive' ? 'Pasif' : 'Satıldı'}</td><td>${(c.portal || '').replace(' TR', '')}</td><td>${c.mahalle || ''}</td><td class="adm-num">${c.net_m2 || '–'} / ${c.brut_m2 || '–'}</td><td>${c.oda || ''}</td><td>${c.kat || ''}${c.toplam_kat ? '/' + c.toplam_kat : ''}</td><td class="adm-num">${c.bina_yasi ?? ''}</td><td class="adm-num">${fmt(c.price)}</td><td class="adm-num">${fmt(tl)}</td><td>${(c.price_date || '').slice(0, 10)}</td><td class="adm-num">${c.distance_m} m</td><td>${c.source_url ? `<a href="${c.source_url}" target="_blank" rel="noopener">aç</a>` : ''}</td></tr>`);
     }
     $('tsTable').style.display = d.comparables.length ? 'table' : 'none';
     loadFizbot();

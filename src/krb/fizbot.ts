@@ -21,6 +21,11 @@ const PASSIVE_MONTHS = 12;              // pasif ilan: son 12 ayda yayından kal
 const DEFAULT_RADIUS_M = 600;
 const TYPE_DAIRE = 80001;
 const TENURE_SALE = '10001';
+// Fizbot kaynak (portal) sözlüğü — GET_COUNTRY_SOURCES. Varsayılan yalnızca Sahibinden (Mustafa'nın
+// kararı 2026-11-24: diğer portallar aynı ilanın kopyası, havuzu şişirip tekilleştirmeyi zorlaştırır).
+export const PORTAL_SAHIBINDEN = '40001';
+export const PORTAL_HEPSIEMLAK = '40002';
+export const DEFAULT_PORTALS = [PORTAL_SAHIBINDEN];
 
 export class FizbotError extends Error {
   constructor(message: string, public code: 'not_connected' | 'token_expired' | 'quota' | 'remote' | 'invalid') { super(message); }
@@ -141,7 +146,7 @@ async function searchIds(token: string, bounds: Bounds, status: 'ACTIVE' | 'EXPI
 interface QuickNode {
   id: number; area: number | null; floor: number | null; room: number | null; livingroom: number | null; price_converted: number | null;
   days_on_market: number | null; unpublished_at: string | null; county: string | null; district: string | null; latitude: number; longitude: number;
-  tenure?: { id: string }; type?: { id: string; value?: string }; source?: { value?: string }; meta?: { url?: string };
+  tenure?: { id: string }; type?: { id: string; value?: string }; source?: { id?: string; value?: string }; meta?: { url?: string };
 }
 
 async function quickView(token: string, ids: number[]): Promise<QuickNode[]> {
@@ -182,8 +187,8 @@ async function history(token: string, id: number): Promise<HistoryRow[]> {
 // ─── Emsal getirme ───────────────────────────────────────────────────────────
 
 export interface FetchArea { center: LatLng; polygon?: GeoPolygon | null; radiusM?: number }
-export interface FetchFilter { netM2?: number | null; m2TolerancePct?: number }
-export interface FetchSummary { searched: { active: number; passive: number }; inArea: number; detailed: number; upserted: number; skippedQuota?: boolean }
+export interface FetchFilter { netM2?: number | null; m2TolerancePct?: number; portals?: string[] | null }
+export interface FetchSummary { searched: { active: number; passive: number }; inArea: number; shortlisted: number; skippedPortal: number; detailed: number; upserted: number; skippedQuota?: boolean }
 
 function sanitizeRaw(obj: unknown): unknown {
   if (Array.isArray(obj)) return obj.map(sanitizeRaw);
@@ -223,9 +228,12 @@ export async function fetchComparables(userId: string, area: FetchArea, filter: 
   const quick = uniqueIds.length ? await quickView(token, uniqueIds) : [];
   const tol = (filter.m2TolerancePct ?? 20) / 100;
   const m2ok = (a: number | null) => !filter.netM2 || !a ? true : a >= filter.netM2 * (1 - tol) * 0.95 && a <= filter.netM2 * (1 + tol) * 1.15; // brüt olabilir, gevşek
-  const shortlisted = quick
-    .filter(q => (!q.type || Number(q.type.id) === TYPE_DAIRE) && (!q.tenure || q.tenure.id === TENURE_SALE) && m2ok(q.area))
-    .slice(0, DETAIL_LIMIT);
+  const portals = new Set(filter.portals && filter.portals.length ? filter.portals : DEFAULT_PORTALS);
+  const typeOk = quick.filter(q => (!q.type || Number(q.type.id) === TYPE_DAIRE) && (!q.tenure || q.tenure.id === TENURE_SALE) && m2ok(q.area));
+  // Portal filtresi detaydan ÖNCE: kopya ilanlara detay bütçesi harcanmaz.
+  const portalOk = typeOk.filter(q => !q.source?.id || portals.has(String(q.source.id)));
+  const skippedPortal = typeOk.length - portalOk.length;
+  const shortlisted = portalOk.slice(0, DETAIL_LIMIT);
 
   let upserted = 0, detailed = 0;
   for (const q of shortlisted) {
@@ -246,9 +254,10 @@ export async function fetchComparables(userId: string, area: FetchArea, filter: 
     const raw = sanitizeRaw({ quick: q, detail: d ? { ...d, listingMeta: undefined } : null, history: h });
     await pool.query(
       `INSERT INTO krb_comparables (id, office_id, source, source_ref, kind, tenure, property_type, lat, lng, ilce, mahalle, net_m2, brut_m2, oda, kat,
-         toplam_kat, bina_yasi, price, first_price, price_date, published_at, unpublished_at, days_on_market, source_url, fetched_at, raw)
-       VALUES ($1,$2,'fizbot',$3,$4,'sale','daire',$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,NOW(),$22)
+         toplam_kat, bina_yasi, price, first_price, price_date, published_at, unpublished_at, days_on_market, source_url, fetched_at, raw, portal, portal_id)
+       VALUES ($1,$2,'fizbot',$3,$4,'sale','daire',$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,NOW(),$22,$23,$24)
        ON CONFLICT (office_id, source, source_ref) WHERE source_ref IS NOT NULL DO UPDATE SET
+         portal=COALESCE(EXCLUDED.portal, krb_comparables.portal), portal_id=COALESCE(EXCLUDED.portal_id, krb_comparables.portal_id),
          kind=EXCLUDED.kind, net_m2=COALESCE(EXCLUDED.net_m2, krb_comparables.net_m2), brut_m2=COALESCE(EXCLUDED.brut_m2, krb_comparables.brut_m2),
          oda=COALESCE(EXCLUDED.oda, krb_comparables.oda), kat=COALESCE(EXCLUDED.kat, krb_comparables.kat), toplam_kat=COALESCE(EXCLUDED.toplam_kat, krb_comparables.toplam_kat),
          bina_yasi=COALESCE(EXCLUDED.bina_yasi, krb_comparables.bina_yasi), price=EXCLUDED.price, first_price=COALESCE(EXCLUDED.first_price, krb_comparables.first_price),
@@ -260,9 +269,10 @@ export async function fetchComparables(userId: string, area: FetchArea, filter: 
        d && d.room_count != null ? `${d.room_count}+${d.living_room_count ?? 1}` : (q.room != null ? `${q.room}+${q.livingroom ?? 1}` : null),
        d?.floor != null ? String(d.floor) : (q.floor != null ? String(q.floor) : null), d?.total_floor ?? null,
        d?.age ?? (d?.construction_year ? new Date().getFullYear() - d.construction_year : null),
-       price, firstPrice, priceDate, toDate(d?.published_at), toDate(d?.unpublished_at) ?? toDate(q.unpublished_at), d ? null : q.days_on_market, url, JSON.stringify(raw)],
+       price, firstPrice, priceDate, toDate(d?.published_at), toDate(d?.unpublished_at) ?? toDate(q.unpublished_at), d ? null : q.days_on_market, url, JSON.stringify(raw),
+       d?.source ?? q.source?.value ?? null, q.source?.id != null ? String(q.source.id) : null],
     );
     upserted++;
   }
-  return { searched: { active: active.length, passive: passive.length }, inArea: candidates.length, detailed, upserted };
+  return { searched: { active: active.length, passive: passive.length }, inArea: candidates.length, shortlisted: shortlisted.length, skippedPortal, detailed, upserted };
 }

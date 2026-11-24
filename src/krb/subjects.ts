@@ -70,7 +70,7 @@ export async function comparablesForSubject(subject: { lat: number; lng: number;
   const poly = subject.search_area && isValidPolygon(subject.search_area) ? subject.search_area : null;
   const b = poly ? boundsOfPolygon(poly) : boundsAround({ lat: subject.lat, lng: subject.lng }, radiusM);
   const { rows } = await pool.query(
-    `SELECT id, source, source_ref, kind, lat, lng, ilce, mahalle, net_m2, brut_m2, oda, kat, toplam_kat, bina_yasi, asansor, otopark, site,
+    `SELECT id, source, source_ref, kind, portal, portal_id, lat, lng, ilce, mahalle, net_m2, brut_m2, oda, kat, toplam_kat, bina_yasi, asansor, otopark, site,
             price, first_price, price_date, published_at, unpublished_at, days_on_market, source_url, fetched_at
        FROM krb_comparables
       WHERE office_id=$1 AND tenure='sale' AND lat BETWEEN $2 AND $3 AND lng BETWEEN $4 AND $5
