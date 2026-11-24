@@ -115,13 +115,13 @@
   function missingInfo() {
     const miss = [];
     if (!S.marker) miss.push('haritada konumu işaretle (haritaya tıkla ya da adres ara)');
-    const m2 = root().querySelector('.krb-form')?.elements.net_m2?.value;
+    const m2 = root().querySelector('.krb-form [name="net_m2"]')?.value;
     if (!m2) miss.push('net m² gir');
     return miss;
   }
   function updateSteps() {
     const st = root().querySelector('#krbSteps'); if (!st) return;
-    const m2 = root().querySelector('.krb-form')?.elements.net_m2?.value;
+    const m2 = root().querySelector('.krb-form [name="net_m2"]')?.value;
     st.querySelector('[data-step="pin"]').classList.toggle('done', !!S.marker);
     st.querySelector('[data-step="area"]').classList.toggle('done', !!(S.drawn && S.drawn.getLayers().length));
     st.querySelector('[data-step="m2"]').classList.toggle('done', !!m2);
@@ -206,7 +206,7 @@
   // ─── Kaydet / getir ───────────────────────────────────────────────────────
   function formData() {
     const f = root().querySelector('.krb-form'); const d = {};
-    for (const k of FIELDS) { const el = f.elements[k]; if (el) d[k] = el.value === '' ? null : el.value; }
+    for (const k of FIELDS) { const el = f.querySelector('[name="' + k + '"]'); if (el) d[k] = el.value === '' ? null : el.value; }
     const miss = missingInfo();
     if (miss.length) throw new Error('Eksik bilgi: ' + miss.join(' ve ') + '.');
     const ll = S.marker.getLatLng(); d.lat = ll.lat; d.lng = ll.lng; d.search_area = drawnPolygon();
