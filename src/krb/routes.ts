@@ -6,6 +6,9 @@ import { importClosings, closingStats, ClosingRow } from './closings';
 import { DEFAULT_OFFICE_ID } from './schema';
 import { requestOtp, connectWithCode, disconnect, connectionStatus, fetchComparables, normalizeTrPhone, FizbotError } from './fizbot';
 import { validateSubject, createSubject, updateSubject, getSubject, listSubjects, comparablesForSubject } from './subjects';
+import { valuate, EngineComparable, median, usableM2 } from './engine';
+import { getIndexSeries, SERIES_ISTANBUL } from './index';
+import pool from '../db';
 
 const jsonLarge = express.json({ limit: '20mb' });
 const json = express.json({ limit: '256kb' });
@@ -113,6 +116,42 @@ router.post('/subjects/:id/comparables/fetch', requireUserAuth, json, async (req
     const summary = await fetchComparables(userId, { center: { lat: s.lat, lng: s.lng }, polygon: s.search_area }, { netM2: s.net_m2 }, undefined,
       (step, done, total) => broadcastFn(userId, 'krb-progress', { subjectId: s.id, step, done, total }));
     return res.json({ success: true, data: { summary, comparables: await comparablesForSubject(s) } });
+  } catch (err) { return handle(res, err); }
+});
+
+// ─── Değerleme ───────────────────────────────────────────────────────────────
+// Havuzdaki emsaller (alan içi) + endeks + çapraz referanslar → motor. selectedIds null ise otomatik seçim.
+router.post('/subjects/:id/valuate', requireUserAuth, json, async (req: Request, res: Response) => {
+  try {
+    const s = await getSubject(req.userId!, req.params.id);
+    if (!s) return fail(res, 404, 'Konu mülk bulunamadı');
+    if (!s.net_m2) return fail(res, 400, 'Konu mülkün net m² değeri gerekli');
+    const pool_ = await comparablesForSubject(s);
+    const portals = Array.isArray(req.body?.portals) && req.body.portals.length ? new Set<string>(req.body.portals.map(String)) : null;
+    const comps: EngineComparable[] = pool_
+      .filter(c => !portals || !c.portal_id || portals.has(String(c.portal_id)))
+      .map(c => ({ id: c.id, kind: c.kind, lat: c.lat, lng: c.lng, net_m2: c.net_m2, brut_m2: c.brut_m2, oda: c.oda, kat: c.kat, toplam_kat: c.toplam_kat,
+        bina_yasi: c.bina_yasi, asansor: c.asansor, otopark: c.otopark, site: c.site, price: Number(c.price), first_price: c.first_price != null ? Number(c.first_price) : null,
+        price_date: typeof c.price_date === 'string' ? c.price_date : new Date(c.price_date).toISOString(), days_on_market: c.days_on_market,
+        fz_pricing_ratio_pct: c.fz_pricing_ratio_pct != null ? Number(c.fz_pricing_ratio_pct) : null, fz_price_change_pct: c.fz_price_change_pct != null ? Number(c.fz_price_change_pct) : null }));
+    const index = await getIndexSeries(SERIES_ISTANBUL);
+    // Çapraz referanslar: havuz aktif ilan medyanı, ofis kapanışları (aynı ilçe, son 6 ay)
+    const crossRefs: Array<{ name: string; tlM2: number | null }> = [];
+    const activeTl = comps.filter(c => c.kind === 'active').map(c => { const m2 = usableM2(c); return m2 ? c.price / m2 : null; }).filter((v): v is number => v != null);
+    crossRefs.push({ name: 'Alandaki aktif ilan medyanı (₺/m²)', tlM2: median(activeTl) });
+    if (s.ilce) {
+      const { rows } = await pool.query(`SELECT percentile_cont(0.5) WITHIN GROUP (ORDER BY tl_m2) med, COUNT(tl_m2)::int n FROM krb_closings
+        WHERE office_id=$1 AND kind='sale' AND property_type='daire' AND tl_m2 IS NOT NULL AND ilce ILIKE $2 AND sale_month >= (CURRENT_DATE - INTERVAL '6 months')`, [DEFAULT_OFFICE_ID, s.ilce]);
+      if (rows[0]?.n >= 5) crossRefs.push({ name: `Ofis kapanışları ${s.ilce} son 6 ay (${rows[0].n} satış)`, tlM2: Math.round(Number(rows[0].med)) });
+    }
+    const premium = Number(req.body?.premiumPct ?? 0);
+    const result = valuate(
+      { lat: s.lat, lng: s.lng, net_m2: s.net_m2, oda: s.oda, kat: s.kat, toplam_kat: s.toplam_kat, bina_yasi: s.bina_yasi, asansor: s.asansor, otopark: s.otopark, site: s.site, cephe: s.cephe },
+      comps,
+      { selectedIds: Array.isArray(req.body?.selectedIds) ? req.body.selectedIds.map(String) : null, premiumPct: Number.isFinite(premium) ? Math.max(-0.3, Math.min(0.3, premium)) : 0,
+        index, crossRefs, params: req.body?.params && typeof req.body.params === 'object' ? req.body.params : undefined },
+    );
+    return res.json({ success: true, data: { valuation: result, indexAvailable: !!index, comparables: pool_ } });
   } catch (err) { return handle(res, err); }
 });
 

@@ -7,7 +7,8 @@
     "dev": "ts-node-dev --respawn --transpile-only src/server.ts",
     "build": "tsc",
     "start": "node dist/server.js",
-    "test": "playwright test -c tests/playwright.config.ts"
+    "test": "playwright test -c tests/playwright.config.ts",
+    "test:krb": "tsc && node tests/krb/engine.test.js"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.36.3",
