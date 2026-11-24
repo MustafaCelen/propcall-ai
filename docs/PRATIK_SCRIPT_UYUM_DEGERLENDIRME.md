@@ -509,7 +509,10 @@ Toplam MVP (Faz 0–3): **~5 hafta** tek geliştirici; Faz 1 tek başına 2 haft
 1. **Bağlam:** Kitap scriptleri **masa başı** için. Sesli pratik "telefonda listeleme görüşmesi" olarak mı kurgulanacak, yoksa persona "masada oturuyoruz" kurgusuyla mı? (Öneri: masa kurgusu; `SPEECH_RULES`'taki "telefon" ifadeleri bu personalarda "yüz yüze görüşme" olarak değiştirilir.)
 2. **Ücret:** Kitap pratikleri bakiyeden düşülecek mi? (Öneri: ofis eğitim amaçlı olduğu için ücretsiz veya ofis hesabından; mevcut `ROLEPLAY_FREE` global, senaryo bazlı bayrak gerekir.)
 3. **Hakem modeli ve anahtar:** `claude-opus-5-5` (~$0.03/pratik) mi `claude-haiku-5-5` (~$0.001) mi; danışmanın kendi Anthropic anahtarı mı ofis anahtarı mı? (Öneri: ofis anahtarı + Opus 5.5 ile başla, κ ölçüldükten sonra Haiku'yu kalibrasyon setinde dene.)
-4. **Birebir mi anlam mı (rakamlar):** 650 kişi, %60→%30, 180 gün, %4, 2 tur gibi sabitler zorunlu mu, söylenirse doğru olmalı mı? (Öneri: `strict:false` — söylemek zorunlu değil, söylerse doğru olmalı; yalnızca 4.3'ün iki kuralı strict.)
+4. **Birebir mi anlam mı (rakamlar):** KARAR (Mustafa, 2026-11-25): scriptteki **sabit rakamlar
+   kullanılır ve doğru söylenmeli** — özellikle komisyon/hizmet bedeli oranları, 650 kişi, %60→%30,
+   180 gün, 2 tur gibi kitap argümanları (`strict:true`, yanlış söylenirse "major" ceza). Senaryoya
+   bağlı değişkenler — ev fiyatı, m², semt, müşteri adı, tarih — serbest, rubrikte puanlanmaz.
 5. **Bölüm ağırlıkları ve geçme eşiği:** Hizmet Bedeli/Tek Yetki 1.2 ağırlık, eşik 70 — onay.
 6. **Yönetici görünürlüğü:** Bireysel danışman puanlarını manager görsün mü, ne zamandan itibaren? Danışmanlar birbirinin puanını görsün mü (liderlik tablosu)? (Öneri: manager görür, danışmanlar yalnızca ofis ortalamasını.)
 7. **Eksik scriptlerin tamamlanması:** 2.5 (%1 yapalım) ve kısa 1.1/1.4/1.6 için eğitmenle "kabul + kapanış" cümleleri eklenecek mi, yoksa yalnızca argüman adımı puanlanacak mı?
