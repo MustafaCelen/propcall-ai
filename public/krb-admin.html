@@ -57,6 +57,52 @@
   </div>
 
   <div class="adm-card">
+    <div class="adm-section-title">🔗 Fizbot bağlantım</div>
+    <div class="adm-field-hint" style="margin-bottom:10px">
+      Kendi Fizbot hesabınla bağlan: telefonuna gelen tek kullanımlık kodu gir. Parola saklanmaz; oturum 30 gün geçerlidir.
+      Emsal aramaları bu hesapla, rapor başına en fazla 100 ilan ve günde 20 getirme sınırıyla yapılır.
+    </div>
+    <div class="adm-form-err" id="fzErr"></div>
+    <div class="adm-form-ok" id="fzOk"></div>
+    <div id="fzStatus" class="adm-field-hint" style="margin-bottom:8px">Durum yükleniyor…</div>
+    <div class="adm-form-row">
+      <div class="adm-form-field">
+        <label class="adm-mini-label">Telefon</label>
+        <input type="tel" id="fzPhone" placeholder="5xx xxx xx xx" />
+      </div>
+      <div class="adm-form-field">
+        <label class="adm-mini-label">Kanal</label>
+        <select id="fzChannel"><option value="SMS">SMS</option><option value="WHATSAPP">WhatsApp</option></select>
+      </div>
+      <button class="adm-btn" id="fzSend">Kod gönder</button>
+      <div class="adm-form-field">
+        <label class="adm-mini-label">Kod</label>
+        <input type="text" id="fzCode" placeholder="123456" inputmode="numeric" />
+      </div>
+      <button class="adm-btn" id="fzConnect">Bağlan</button>
+      <button class="adm-logout" id="fzDisconnect">Bağlantıyı kes</button>
+    </div>
+  </div>
+
+  <div class="adm-card">
+    <div class="adm-section-title">🧪 Emsal getirme denemesi</div>
+    <div class="adm-field-hint" style="margin-bottom:10px">Geçici test alanı (ekranlar gelene kadar): konu mülk konumu + net m² gir, Fizbot'tan emsalleri havuza çek.</div>
+    <div class="adm-form-err" id="tsErr"></div>
+    <div class="adm-form-row">
+      <div class="adm-form-field"><label class="adm-mini-label">Enlem</label><input type="text" id="tsLat" placeholder="41.0686" /></div>
+      <div class="adm-form-field"><label class="adm-mini-label">Boylam</label><input type="text" id="tsLng" placeholder="29.0285" /></div>
+      <div class="adm-form-field"><label class="adm-mini-label">Net m²</label><input type="number" id="tsM2" placeholder="110" /></div>
+      <div class="adm-form-field"><label class="adm-mini-label">Başlık</label><input type="text" id="tsTitle" placeholder="Deneme — Etiler" /></div>
+      <button class="adm-btn" id="tsRun">Getir</button>
+    </div>
+    <pre class="krb-log" id="tsLog" style="display:none"></pre>
+    <table class="adm-table" id="tsTable" style="display:none">
+      <thead><tr><th>Tür</th><th>Mahalle</th><th class="adm-num">Net/Brüt m²</th><th>Oda</th><th>Kat</th><th class="adm-num">Yaş</th><th class="adm-num">Fiyat</th><th class="adm-num">TL/m²</th><th>Tarih</th><th class="adm-num">Mesafe</th><th>İlan</th></tr></thead>
+      <tbody id="tsBody"></tbody>
+    </table>
+  </div>
+
+  <div class="adm-card">
     <div class="adm-section-title">📊 Kapsam (satılmış daireler)</div>
     <div class="adm-form-row" style="margin-bottom:6px">
       <div class="adm-form-field">
@@ -156,7 +202,57 @@ async function loadStats() {
     : '<tr><td colspan="5" class="adm-table-empty">Henüz kapanış yok</td></tr>';
 }
 $('btnStats').onclick = loadStats;
+
+// ─── Fizbot bağlantısı ───
+async function api(path, opts) {
+  const r = await fetch(path, Object.assign({ headers: { 'Content-Type': 'application/json' } }, opts || {}));
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok || !j.success) throw new Error(j.error || ('HTTP ' + r.status));
+  return j.data;
+}
+async function loadFizbot() {
+  try {
+    const s = await api('/api/krb/fizbot/status');
+    $('fzStatus').textContent = s.connected
+      ? `Bağlı: ${s.label || '—'} · süre sonu ${s.expiresAt ? new Date(s.expiresAt).toLocaleDateString('tr-TR') : '?'} · bugün ${s.dailyFetches || 0}/${s.dailyLimit} getirme`
+      : 'Bağlı değil.';
+  } catch (e) { $('fzStatus').textContent = 'Durum alınamadı: ' + e.message; }
+}
+$('fzSend').onclick = async () => {
+  $('fzErr').textContent = ''; $('fzOk').textContent = '';
+  try { const d = await api('/api/krb/fizbot/otp', { method: 'POST', body: JSON.stringify({ phone: $('fzPhone').value, channel: $('fzChannel').value }) });
+        $('fzOk').textContent = `Kod gönderildi (${d.channel}, ${d.phone}). Gelen kodu girip Bağlan'a bas.`; }
+  catch (e) { $('fzErr').textContent = e.message; }
+};
+$('fzConnect').onclick = async () => {
+  $('fzErr').textContent = ''; $('fzOk').textContent = '';
+  try { const d = await api('/api/krb/fizbot/connect', { method: 'POST', body: JSON.stringify({ phone: $('fzPhone').value, code: $('fzCode').value }) });
+        $('fzOk').textContent = `Bağlandı: ${d.label || ''}`; $('fzCode').value = ''; loadFizbot(); }
+  catch (e) { $('fzErr').textContent = e.message; }
+};
+$('fzDisconnect').onclick = async () => { try { await api('/api/krb/fizbot', { method: 'DELETE' }); loadFizbot(); } catch (e) { $('fzErr').textContent = e.message; } };
+
+// ─── Emsal getirme denemesi ───
+$('tsRun').onclick = async () => {
+  $('tsErr').textContent = ''; const log = $('tsLog'); log.style.display = 'block'; log.textContent = 'Konu mülk kaydediliyor…\n';
+  try {
+    const s = await api('/api/krb/subjects', { method: 'POST', body: JSON.stringify({ lat: $('tsLat').value, lng: $('tsLng').value, net_m2: $('tsM2').value || null, title: $('tsTitle').value || 'Deneme' }) });
+    log.textContent += `Konu mülk ${s.id}. Fizbot'tan getiriliyor (1–2 dk sürebilir)…\n`;
+    const d = await api(`/api/krb/subjects/${s.id}/comparables/fetch`, { method: 'POST', body: '{}' });
+    const m = d.summary;
+    log.textContent += `Arama: aktif ${m.searched.active}, pasif ${m.searched.passive} · alanda ${m.inArea} · detay ${m.detailed} · havuza yazılan ${m.upserted}\nHavuzda alandaki emsal: ${d.comparables.length}\n`;
+    const body = $('tsBody'); body.innerHTML = '';
+    for (const c of d.comparables) {
+      const m2 = c.net_m2 || c.brut_m2; const tl = m2 ? Math.round(c.price / m2) : null;
+      body.insertAdjacentHTML('beforeend', `<tr><td>${c.kind === 'active' ? 'Aktif' : c.kind === 'passive' ? 'Pasif' : 'Satıldı'}</td><td>${c.mahalle || ''}</td><td class="adm-num">${c.net_m2 || '–'} / ${c.brut_m2 || '–'}</td><td>${c.oda || ''}</td><td>${c.kat || ''}${c.toplam_kat ? '/' + c.toplam_kat : ''}</td><td class="adm-num">${c.bina_yasi ?? ''}</td><td class="adm-num">${fmt(c.price)}</td><td class="adm-num">${fmt(tl)}</td><td>${(c.price_date || '').slice(0, 10)}</td><td class="adm-num">${c.distance_m} m</td><td>${c.source_url ? `<a href="${c.source_url}" target="_blank" rel="noopener">aç</a>` : ''}</td></tr>`);
+    }
+    $('tsTable').style.display = d.comparables.length ? 'table' : 'none';
+    loadFizbot();
+  } catch (e) { $('tsErr').textContent = e.message; log.textContent += 'HATA: ' + e.message + '\n'; }
+};
+
 checkSession();
+loadFizbot();
 </script>
 </body>
 </html>
