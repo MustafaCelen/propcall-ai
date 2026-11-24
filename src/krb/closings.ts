@@ -132,12 +132,12 @@ export async function closingStats(officeId = DEFAULT_OFFICE_ID, opts: { since?:
             percentile_cont(0.75) WITHIN GROUP (ORDER BY tl_m2) q3
        FROM krb_closings WHERE ${w} AND tl_m2 IS NOT NULL GROUP BY ilce ORDER BY n DESC LIMIT 20`, vals);
   const month = await pool.query(
-    `SELECT to_char(sale_month, 'YYYY-MM') month, COUNT(tl_m2)::int n, percentile_cont(0.5) WITHIN GROUP (ORDER BY tl_m2) med
+    `SELECT to_char(sale_month, 'YYYY-MM') AS period, COUNT(tl_m2)::int n, percentile_cont(0.5) WITHIN GROUP (ORDER BY tl_m2) med
        FROM krb_closings WHERE ${w} AND tl_m2 IS NOT NULL GROUP BY 1 ORDER BY 1`, vals);
   const r = tot.rows[0];
   return {
     total: r.total, withM2: r.with_m2, withTlM2: r.with_tl, withAge: r.with_age, withFloor: r.with_floor,
     byIlce: ilce.rows.map(x => ({ ilce: x.ilce, n: x.n, medianTlM2: x.med != null ? Math.round(Number(x.med)) : null, q1: x.q1 != null ? Math.round(Number(x.q1)) : null, q3: x.q3 != null ? Math.round(Number(x.q3)) : null })),
-    byMonth: month.rows.map(x => ({ month: x.month, n: x.n, medianTlM2: x.med != null ? Math.round(Number(x.med)) : null })),
+    byMonth: month.rows.map(x => ({ month: x.period, n: x.n, medianTlM2: x.med != null ? Math.round(Number(x.med)) : null })),
   };
 }
