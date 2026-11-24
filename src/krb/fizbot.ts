@@ -205,15 +205,20 @@ function sanitizeRaw(obj: unknown): unknown {
 
 const toDate = (s: string | null | undefined): string | null => (s ? s.slice(0, 10) : null);
 
-export async function fetchComparables(userId: string, area: FetchArea, filter: FetchFilter = {}, officeId = DEFAULT_OFFICE_ID): Promise<FetchSummary> {
+export type ProgressFn = (step: string, done: number, total: number) => void;
+
+export async function fetchComparables(userId: string, area: FetchArea, filter: FetchFilter = {}, officeId = DEFAULT_OFFICE_ID, onProgress: ProgressFn = () => {}): Promise<FetchSummary> {
   const token = await tokenFor(userId);
   await consumeQuota(userId);
+  onProgress('Fizbot\'ta aktif ilanlar aranıyor', 0, 4);
   const bounds = area.polygon ? boundsOfPolygon(area.polygon) : boundsAround(area.center, area.radiusM ?? DEFAULT_RADIUS_M);
   const inArea = (p: LatLng) => area.polygon ? pointInPolygon(p, area.polygon) : haversineMeters(p, area.center) <= (area.radiusM ?? DEFAULT_RADIUS_M);
 
   const active = await searchIds(token, bounds, 'ACTIVE');
+  onProgress('Yayından kalkmış ilanlar aranıyor', 1, 4);
   await sleep(jitter());
   const passive = await searchIds(token, bounds, 'EXPIRED');
+  onProgress('Alandaki ilanların özeti alınıyor', 2, 4);
   const kindOf = new Map<number, 'active' | 'passive'>();
   for (const n of active) kindOf.set(n.id, 'active');
   for (const n of passive) if (!kindOf.has(n.id)) kindOf.set(n.id, 'passive');
@@ -236,7 +241,8 @@ export async function fetchComparables(userId: string, area: FetchArea, filter: 
   const shortlisted = portalOk.slice(0, DETAIL_LIMIT);
 
   let upserted = 0, detailed = 0;
-  for (const q of shortlisted) {
+  for (const [i, q] of shortlisted.entries()) {
+    onProgress(`İlan detayları alınıyor (${i + 1}/${shortlisted.length})`, 3, 4);
     await sleep(jitter());
     let d: DetailNode | null = null, h: HistoryRow[] = [];
     try { d = await detail(token, q.id); detailed++; } catch (err) { console.warn('[KRB/Fizbot] detay alınamadı', q.id, (err as Error).message); }
@@ -274,5 +280,6 @@ export async function fetchComparables(userId: string, area: FetchArea, filter: 
     );
     upserted++;
   }
+  onProgress('Tamamlandı', 4, 4);
   return { searched: { active: active.length, passive: passive.length }, inArea: candidates.length, shortlisted: shortlisted.length, skippedPortal, detailed, upserted };
 }

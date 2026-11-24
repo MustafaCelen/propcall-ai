@@ -423,6 +423,7 @@ function switchTab(name) {
                   (name === 'whatsapp'        && c.id === 'tabWhatsapp')        ||
                   (name === 'smartPlans'      && c.id === 'tabSmartPlans')      ||
                   (name === 'roleplay'        && c.id === 'tabRoleplay')        ||
+                  (name === 'krb'             && c.id === 'tabKrb')             ||
                   (name === 'funnel'          && c.id === 'tabFunnel')          ||
                   (name === 'team'            && c.id === 'tabTeam');
     c.classList.toggle('active', match);
@@ -444,6 +445,7 @@ function switchTab(name) {
   if (name === 'whatsapp') loadWhatsappTab();
   if (name === 'smartPlans') loadSmartPlans();
   if (name === 'roleplay') loadRoleplayTab();
+  if (name === 'krb' && typeof loadKrbTab === 'function') loadKrbTab();
 }
 
 // ─── SSE ─────────────────────────────────────────────────────────────────────
@@ -469,6 +471,11 @@ function connectSSE() {
     updateStatus('Devam Ediyor', 'in-progress');
     setBadge('🟢 Bağlandı');
     switchTab('live');
+  });
+
+  // KRB emsal getirme ilerlemesi → krb.js (yüklü değilse sessizce yoksayılır)
+  src.addEventListener('krb-progress', e => {
+    if (typeof onKrbProgress === 'function') onKrbProgress(JSON.parse(e.data));
   });
 
   src.addEventListener('transcript', e => {

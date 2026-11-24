@@ -1,0 +1,53 @@
+/* KRB (Karşılaştırmalı Rayiç Bedel) sekmesi — public/krb.js. Tokenlar style.css :root'tan. */
+.krb-root{flex:1;overflow-y:auto;padding:20px 24px;display:flex;flex-direction:column;min-height:0}
+.krb-head{display:flex;justify-content:space-between;align-items:flex-end;gap:12px;flex-wrap:wrap;margin-bottom:14px}
+.krb-head h2{font-size:22px;font-weight:700;letter-spacing:-.02em;margin:0 0 2px}
+.krb-badge{display:inline-flex;align-items:center;gap:6px;font-size:12px;padding:4px 10px;border-radius:999px;background:var(--s2);color:var(--tx2);border:1px solid var(--border)}
+.krb-badge.ok{background:var(--primary-dim);color:var(--primary);border-color:transparent}
+.krb-badge.warn{background:#fff4e5;color:#9a5b00;border-color:#f3d9b1}
+.krb-table{width:100%;border-collapse:collapse;font-size:13px}
+.krb-table th{text-align:left;font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--txm);padding:8px 10px;border-bottom:1px solid var(--border)}
+.krb-table td{padding:9px 10px;border-bottom:1px solid var(--border);vertical-align:middle}
+.krb-table tr.clickable{cursor:pointer}
+.krb-table tr.clickable:hover td{background:var(--s2)}
+.krb-table .num{text-align:right;font-variant-numeric:tabular-nums}
+.krb-empty{color:var(--txm);padding:30px;text-align:center;background:var(--s1);border:1px dashed var(--border);border-radius:12px}
+.krb-editor{display:grid;grid-template-columns:360px minmax(0,1fr);gap:18px;align-items:start}
+.krb-card{background:var(--s1);border:1px solid var(--border);border-radius:12px;padding:16px}
+.krb-card h3{margin:0 0 10px;font-size:14px;font-weight:700}
+.krb-form{display:grid;grid-template-columns:1fr 1fr;gap:8px 10px}
+.krb-form .full{grid-column:1/-1}
+.krb-form label{display:block;font-size:11px;color:var(--txm);margin-bottom:3px;font-weight:600}
+.krb-form input,.krb-form select{width:100%;box-sizing:border-box;padding:7px 9px;border:1px solid var(--border);border-radius:8px;background:var(--bg);color:var(--tx);font-family:var(--font);font-size:13px}
+.krb-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+.krb-btn{background:var(--primary);color:var(--on-primary);border:none;border-radius:8px;padding:9px 14px;font-weight:600;font-size:13px;cursor:pointer;font-family:var(--font);display:inline-flex;align-items:center;gap:8px}
+.krb-btn:hover{background:var(--primary-hover)}
+.krb-btn.ghost{background:var(--s1);color:var(--tx);border:1px solid var(--border)}
+.krb-btn.ghost:hover{background:var(--s2)}
+.krb-btn[disabled]{opacity:.6;cursor:progress}
+.krb-spin{width:14px;height:14px;border:2px solid rgba(255,255,255,.4);border-top-color:#fff;border-radius:50%;animation:krbspin .8s linear infinite;display:inline-block}
+.krb-btn.ghost .krb-spin{border-color:var(--border);border-top-color:var(--primary)}
+@keyframes krbspin{to{transform:rotate(360deg)}}
+.krb-map{height:460px;border-radius:12px;border:1px solid var(--border);overflow:hidden}
+.krb-map-hint{font-size:12px;color:var(--txm);margin:8px 0 0}
+.krb-search{display:flex;gap:6px;margin-bottom:8px}
+.krb-search input{flex:1}
+.krb-search-results{list-style:none;margin:0 0 8px;padding:0;border:1px solid var(--border);border-radius:8px;background:var(--bg);max-height:140px;overflow:auto}
+.krb-search-results li{padding:7px 10px;font-size:12.5px;cursor:pointer;border-bottom:1px solid var(--border)}
+.krb-search-results li:hover{background:var(--s2)}
+.krb-progress{margin-top:10px;display:none}
+.krb-progress.on{display:block}
+.krb-progress-bar{height:6px;background:var(--s2);border-radius:999px;overflow:hidden}
+.krb-progress-bar i{display:block;height:100%;background:var(--primary);width:0;transition:width .3s}
+.krb-progress-txt{font-size:12px;color:var(--tx2);margin-top:5px}
+.krb-msg{font-size:12.5px;margin-top:8px;padding:8px 10px;border-radius:8px;display:none}
+.krb-msg.err{display:block;background:#fdecec;color:#9b1c1c}
+.krb-msg.ok{display:block;background:var(--primary-dim);color:var(--primary)}
+.krb-legend{display:flex;gap:14px;font-size:12px;color:var(--tx2);margin:8px 0}
+.krb-dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:5px;vertical-align:middle}
+.krb-comp-wrap{margin-top:18px}
+.krb-kind{font-size:11px;padding:2px 7px;border-radius:999px;font-weight:600}
+.krb-kind.active{background:#e3efff;color:#1d4ed8}
+.krb-kind.passive{background:#fff1e0;color:#b45309}
+.krb-kind.sold{background:#e5f7ea;color:#15803d}
+@media (max-width:980px){.krb-editor{grid-template-columns:1fr}.krb-map{height:360px}}

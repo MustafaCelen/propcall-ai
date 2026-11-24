@@ -11,6 +11,12 @@ const jsonLarge = express.json({ limit: '20mb' });
 const json = express.json({ limit: '256kb' });
 const router = Router();
 
+// SSE yayıncısı server.ts'den enjekte edilir (döngüsel import olmasın). Emsal getirme adımları
+// 'krb-progress' olayıyla danışmanın ekranına akar (Mustafa'nın UX isteği: süreç gözlemlenebilir olsun).
+type Broadcaster = (userId: string, event: string, data: unknown) => void;
+let broadcastFn: Broadcaster = () => {};
+export function setKrbBroadcaster(fn: Broadcaster): void { broadcastFn = fn; }
+
 function fail(res: Response, status: number, error: string) { return res.status(status).json({ success: false, error }); }
 function handle(res: Response, err: unknown) {
   if (err instanceof FizbotError) {
@@ -103,7 +109,9 @@ router.post('/subjects/:id/comparables/fetch', requireUserAuth, json, async (req
   try {
     const s = await getSubject(req.userId!, req.params.id);
     if (!s) return fail(res, 404, 'Konu mülk bulunamadı');
-    const summary = await fetchComparables(req.userId!, { center: { lat: s.lat, lng: s.lng }, polygon: s.search_area }, { netM2: s.net_m2 });
+    const userId = req.userId!;
+    const summary = await fetchComparables(userId, { center: { lat: s.lat, lng: s.lng }, polygon: s.search_area }, { netM2: s.net_m2 }, undefined,
+      (step, done, total) => broadcastFn(userId, 'krb-progress', { subjectId: s.id, step, done, total }));
     return res.json({ success: true, data: { summary, comparables: await comparablesForSubject(s) } });
   } catch (err) { return handle(res, err); }
 });

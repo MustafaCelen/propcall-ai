@@ -62,6 +62,8 @@
     <div class="rail-sec">İletişim</div>
     <button class="tab-btn rail-item" data-tab="whatsapp">💬 WhatsApp</button>
     <button class="tab-btn rail-item" data-tab="smartPlans">🧠 Akıllı Plan</button>
+    <div class="rail-sec">Değerleme</div>
+    <button class="tab-btn rail-item" data-tab="krb">🏷️ KRB</button>
     <div class="rail-sec">Öğren</div>
     <button class="tab-btn rail-item" data-tab="funnel">🔻 Huni</button>
     <button class="tab-btn rail-item" data-tab="stats">📈 Raporlar</button>
@@ -804,6 +806,11 @@
       </div>
     </div>
 
+    <!-- ── TAB: KRB (Karşılaştırmalı Rayiç Bedel) — public/krb.js ───────── -->
+    <div class="tab-content" id="tabKrb">
+      <div class="krb-root" id="krbRoot"><div class="drawer-loading">⏳ Yükleniyor...</div></div>
+    </div>
+
     <!-- ── TAB: PRATİK YAP (Roleplay) ─────────────────────────────────── -->
     <div class="tab-content" id="tabRoleplay">
       <div class="rp-scroll">
@@ -1311,6 +1318,12 @@
 <script src="whatsapp.js"></script>
 <script src="smartPlans.js"></script>
 <script src="roleplay.js"></script>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css" />
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet-draw@1.0.4/dist/leaflet.draw.css" />
+<link rel="stylesheet" href="krb.css" />
+<script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/leaflet-draw@1.0.4/dist/leaflet.draw.js"></script>
+<script src="krb.js"></script>
 <script>
 // ─── KULLANIM KILAVUZU (onboarding tour) — non-technical danışmanlar için ────
 var APP_TOUR_STEPS = [

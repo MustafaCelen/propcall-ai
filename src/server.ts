@@ -93,7 +93,7 @@ import {
   findPendingTopup, cleanupStalePendingTopups, healPaidPendingTopups,
 } from './fonzip';
 import { hashPassword, verifyPassword, login, logout, getSessionUser, requireUserAuth, requireAdmin, requireManager, CURRENT_TERMS_VERSION, cleanupExpiredSessions, getSessionIdFromRequest } from './auth';
-import krbRouter from './krb/routes';
+import krbRouter, { setKrbBroadcaster } from './krb/routes';
 import { canSeeCosts, stripCostFields } from './costVisibility';
 import { getFunnelReport, getTeamOverview, buildMorningSummaryText, runMorningSummaries } from './reports';
 import rateLimit from 'express-rate-limit';
@@ -738,6 +738,7 @@ function broadcast(userId: string, event: string, data: unknown): void {
   const msg = `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
   clients.forEach(c => { try { c.write(msg); } catch { clients.delete(c); } });
 }
+setKrbBroadcaster(broadcast);
 
 app.get('/api/events', requireUserAuth, (req: Request, res: Response) => {
   res.set({ 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache',
