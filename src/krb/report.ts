@@ -56,7 +56,10 @@ export function renderReportHtml(r: SavedReport & { agent_name?: string | null; 
   const v: Valuation = r.result; const inp = r.inputs; const s = inp.snapshot?.subject || {}; const comps: any[] = inp.snapshot?.comparables || [];
   const byId = Object.fromEntries(comps.map(c => [c.id, c]));
   const selected = v.comps.filter(c => c.selected);
-  const excluded = v.comps.filter(c => !c.selected);
+  // Kullanılmayanlar: rapor 9 sayfaya çıkmasın diye benzerlik puanına göre en yakın 12'si listelenir, gerisi sayı olarak.
+  const excludedAll = v.comps.filter(c => !c.selected).sort((a, b) => b.score.total - a.score.total);
+  const excluded = excludedAll.slice(0, 12);
+  const excludedMore = excludedAll.length - excluded.length;
   const brand = opts.brand || 'Platin Karma';
   const date = new Date(r.created_at).toLocaleDateString('tr-TR', { day: 'numeric', month: 'long', year: 'numeric' });
   const row = (e: any) => { const c = byId[e.id] || {}; return `<tr>
@@ -124,7 +127,7 @@ ${v.listPrice ? `<div class="list">
 <tbody>${selected.map(row).join('')}</tbody></table>
 <p class="note">Düzeltmeler emsale uygulanır: tarih (TCMB İstanbul Konut Fiyat Endeksi ile bugüne taşıma), pazarlık payı (ilan fiyatı → beklenen satış), nitelik farkları (kat, asansör, otopark, site, bina yaşı). Ağırlık = yayında kalma süresi/fiyat sinyali × benzerlik puanı; değer, düzeltilmiş ₺/m² değerlerinin ağırlıklı medyanıdır.</p>
 
-${excluded.length ? `<h2>İncelenen ama kullanılmayan emsaller (${excluded.length})</h2>
+${excluded.length ? `<h2>İncelenen ama kullanılmayan emsaller (${excludedAll.length}${excludedMore ? `, en benzer ${excluded.length} tanesi listelendi` : ''})</h2>
 <table><thead><tr><th>Emsal</th><th class="n">Net / brüt m²</th><th>Oda</th><th>Kat</th><th class="n">Yaş</th><th class="n">Fiyat</th><th class="n">₺/m²</th><th class="n">Düzeltilmiş ₺/m²</th><th class="n">Tarih</th><th class="n">Gün</th><th class="n">Mesafe</th><th class="n">Benzerlik</th></tr></thead>
 <tbody>${excluded.map(e => row(e).replace('<tr>', `<tr style="opacity:.75">`).replace('<div class="sub">', `<div class="sub">${e.outlier ? (e.outlier === 'low' ? 'aykırı (çok düşük) · ' : e.outlier === 'high' ? 'aykırı (çok yüksek) · ' : 'veri hatası · ') : ''}`)).join('')}</tbody></table>` : ''}
 
