@@ -181,6 +181,19 @@ router.get('/reports/:id', requireUserAuth, async (req: Request, res: Response) 
   try { const r = await getReport(req.userId!, req.params.id); return r ? res.json({ success: true, data: r }) : fail(res, 404, 'Rapor bulunamadı'); } catch (err) { return handle(res, err); }
 });
 
+// PDF: sahibi indirir (Chromium ile sunucuda üretilir). Paylaşım sayfasındaki "Yazdır / PDF" tarayıcıda kalır.
+router.get('/reports/:id/pdf', requireUserAuth, async (req: Request, res: Response) => {
+  try {
+    const r = await getReport(req.userId!, req.params.id);
+    if (!r) return fail(res, 404, 'Rapor bulunamadı');
+    const { htmlToPdf } = await import('./pdf');
+    const { rows } = await pool.query(`SELECT name, email FROM users WHERE id=$1`, [req.userId!]);
+    const pdf = await htmlToPdf(renderReportHtml({ ...r, agent_name: rows[0]?.name ?? null, agent_email: rows[0]?.email ?? null }));
+    res.set({ 'Content-Type': 'application/pdf', 'Content-Disposition': `attachment; filename="KRB-${r.id}-v${r.version}.pdf"` });
+    return res.send(pdf);
+  } catch (err) { return handle(res, err); }
+});
+
 // Paylaşım görünümü (token ile, oturum gerekmez) — server.ts '/krb/r/:token' bunu çağırır.
 export async function renderSharedReport(token: string): Promise<string | null> {
   const r = await getReportByToken(token);
