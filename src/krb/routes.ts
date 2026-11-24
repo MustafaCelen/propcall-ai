@@ -127,7 +127,7 @@ async function runValuation(userId: string, s: any, body: any) {
   const portals = Array.isArray(body?.portals) && body.portals.length ? new Set<string>(body.portals.map(String)) : null;
   const comps: EngineComparable[] = pool_
     .filter(c => !portals || !c.portal_id || portals.has(String(c.portal_id)))
-    .map(c => ({ id: c.id, kind: c.kind, lat: c.lat, lng: c.lng, net_m2: c.net_m2, brut_m2: c.brut_m2, oda: c.oda, kat: c.kat, toplam_kat: c.toplam_kat,
+    .map(c => ({ id: c.id, kind: c.kind, lat: c.lat, lng: c.lng, mahalle: c.mahalle, net_m2: c.net_m2, brut_m2: c.brut_m2, oda: c.oda, kat: c.kat, toplam_kat: c.toplam_kat,
       bina_yasi: c.bina_yasi, asansor: c.asansor, otopark: c.otopark, site: c.site, price: Number(c.price), first_price: c.first_price != null ? Number(c.first_price) : null,
       price_date: typeof c.price_date === 'string' ? c.price_date : new Date(c.price_date).toISOString(), days_on_market: c.days_on_market,
       fz_pricing_ratio_pct: c.fz_pricing_ratio_pct != null ? Number(c.fz_pricing_ratio_pct) : null, fz_price_change_pct: c.fz_price_change_pct != null ? Number(c.fz_price_change_pct) : null }));
@@ -144,7 +144,7 @@ async function runValuation(userId: string, s: any, body: any) {
   const premiumPct = Number.isFinite(premium) ? Math.max(-0.3, Math.min(0.3, premium)) : 0;
   const selectedIds = Array.isArray(body?.selectedIds) ? body.selectedIds.map(String) : null;
   const valuation = valuate(
-    { lat: s.lat, lng: s.lng, net_m2: s.net_m2, oda: s.oda, kat: s.kat, toplam_kat: s.toplam_kat, bina_yasi: s.bina_yasi, asansor: s.asansor, otopark: s.otopark, site: s.site, cephe: s.cephe },
+    { lat: s.lat, lng: s.lng, net_m2: s.net_m2, mahalle: s.mahalle, oda: s.oda, kat: s.kat, toplam_kat: s.toplam_kat, bina_yasi: s.bina_yasi, asansor: s.asansor, otopark: s.otopark, site: s.site, cephe: s.cephe },
     comps, { selectedIds, premiumPct, index, crossRefs, params: body?.params && typeof body.params === 'object' ? body.params : undefined });
   return { valuation, indexAvailable: !!index, comparables: pool_, inputs: { selectedIds: selectedIds ?? valuation.comps.filter(c => c.selected).map(c => c.id), premiumPct, premiumNote: typeof body?.premiumNote === 'string' ? body.premiumNote.slice(0, 500) : '', portals: portals ? [...portals] : null } };
 }

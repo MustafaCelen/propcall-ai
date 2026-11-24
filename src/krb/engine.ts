@@ -8,6 +8,7 @@ export interface EngineComparable {
   id: string;
   kind: 'active' | 'passive' | 'sold';
   lat: number | null; lng: number | null;
+  mahalle?: string | null;
   net_m2: number | null; brut_m2: number | null;
   oda: string | null; kat: string | null; toplam_kat: number | null; bina_yasi: number | null;
   asansor: boolean | null; otopark: boolean | null; site: boolean | null;
@@ -19,7 +20,7 @@ export interface EngineComparable {
 }
 
 export interface EngineSubject {
-  lat: number; lng: number; net_m2: number;
+  lat: number; lng: number; net_m2: number; mahalle?: string | null;
   oda?: string | null; kat?: string | null; toplam_kat?: number | null; bina_yasi?: number | null;
   asansor?: boolean | null; otopark?: boolean | null; site?: boolean | null; cephe?: string | null;
 }
@@ -32,10 +33,13 @@ export interface EngineParams {
   outlierHighPct: number;          // medyanın üstü eşiği
   sanity: { minTlM2: number; maxTlM2: number; minPrice: number; minM2: number };
   negotiationPct: number;          // aktif ilan pazarlık payı (0.08)
+  passiveNegotiationFactor: number; // pasif ilanda pazarlık payının oranı (0.5 → %4)
+  rangeQuantile: number;           // aralık yüzdeliği (0.25 → 25/75)
+  minRangeHalfWidthPct: number;    // aralık en az ± bu oran (0.06)
   domFastDays: number;             // hızlı kapanmış pasif (45)
   domSlowDays: number;             // yorgun ilan (180)
   nearMedianPct: number;           // "medyana yakın" bandı (0.05)
-  score: { distance: number; m2: number; date: number; age: number; floor: number; rooms: number; kind: number };
+  score: { distance: number; m2: number; date: number; age: number; floor: number; rooms: number; kind: number; mahalle: number };
   selection: { min: number; max: number; threshold: number; minPassiveOrSold: number };
   feature: { // emsale uygulanan nitelik düzeltmeleri (oran): emsal konudan "iyi" ise fiyatı düşürülür
     asansor: number; otopark: number; site: number; ageBandPct: number; floorGround: number; floorTop: number;
@@ -47,9 +51,10 @@ export const DEFAULT_PARAMS: EngineParams = {
   m2BrutToNet: 0.85,
   outlierLowPct: 0.35, outlierHighPct: 0.50,
   sanity: { minTlM2: 10_000, maxTlM2: 2_000_000, minPrice: 500_000, minM2: 15 },
-  negotiationPct: 0.08,
+  negotiationPct: 0.08, passiveNegotiationFactor: 0.5,
+  rangeQuantile: 0.25, minRangeHalfWidthPct: 0,
   domFastDays: 45, domSlowDays: 180, nearMedianPct: 0.05,
-  score: { distance: 25, m2: 20, date: 20, age: 10, floor: 10, rooms: 10, kind: 5 },
+  score: { distance: 25, m2: 20, date: 20, age: 10, floor: 10, rooms: 10, kind: 5, mahalle: 0 },
   selection: { min: 3, max: 8, threshold: 60, minPassiveOrSold: 3 },
   feature: { asansor: 0.03, otopark: 0.03, site: 0.05, ageBandPct: 0.02, floorGround: 0.05, floorTop: 0.02 },
   maxCompAgeMonths: 12,
@@ -180,7 +185,14 @@ export function similarity(sub: EngineSubject, c: EngineComparable, now: Date, p
   const rs = roomCount(sub.oda), rc = roomCount(c.oda);
   parts.rooms = rs == null || rc == null ? w.rooms * 0.7 : w.rooms * (rs === rc ? 1 : Math.abs(rs - rc) <= 1 ? 0.5 : 0);
   parts.kind = w.kind * (c.kind === 'sold' ? 1 : c.kind === 'passive' ? 0.8 : 0.4);
-  const total = Object.values(parts).reduce((s, v) => s + v, 0);
+  // Mahalle: aynı mahalle tam, farklı 0, biri bilinmiyorsa nötr (0.6). 600 m daire komşu mahalleye taşınca fiyat seviyesi kayıyor (Faz 0 c03).
+  if (w.mahalle) {
+    const norm = (m: string | null | undefined) => (m || '').toLocaleLowerCase('tr').replace(/\s*mah(allesi|\.)?\s*$/i, '').trim();
+    const sm = norm(sub.mahalle), cm = norm(c.mahalle);
+    parts.mahalle = w.mahalle * (!sm || !cm ? 0.6 : sm === cm ? 1 : 0);
+  }
+  const maxTotal = Object.values(w).reduce((s, v) => s + v, 0);
+  const total = (Object.values(parts).reduce((s, v) => s + v, 0) / maxTotal) * 100;   // ağırlık toplamı 100 olmasa da 0–100 ölçeği
   return { total: Math.round(total), parts: Object.fromEntries(Object.entries(parts).map(([k, v]) => [k, Math.round(v * 10) / 10])) };
 }
 
@@ -197,7 +209,7 @@ export function adjustments(sub: EngineSubject, c: EngineComparable, index: Inde
   } else if (c.kind !== 'sold' || monthsBetween(c.price_date, now) > 1) warnings.push('Endeks verisi yok, tarih düzeltmesi yapılamadı');
   // Tür: ilan fiyatı → beklenen satış
   if (c.kind === 'active') list.push({ name: 'Pazarlık payı (aktif ilan)', pct: -p.negotiationPct, note: 'İlan fiyatı, beklenen satış fiyatına çekildi' });
-  if (c.kind === 'passive') list.push({ name: 'Pazarlık payı (pasif ilan)', pct: -p.negotiationPct / 2, note: 'Son ilan fiyatı; satış fiyatı bilinmiyor' });
+  if (c.kind === 'passive') list.push({ name: 'Pazarlık payı (pasif ilan)', pct: -p.negotiationPct * p.passiveNegotiationFactor, note: 'Son ilan fiyatı; satış fiyatı bilinmiyor' });
   // Nitelik: emsal konudan İYİ ise fiyatı düşür (negatif), KÖTÜ ise yükselt
   const f = p.feature;
   const diff = (name: string, s: boolean | null | undefined, cc: boolean | null | undefined, pct: number) => {
@@ -281,7 +293,12 @@ export function valuate(sub: EngineSubject, comps: EngineComparable[], opts: Val
   const sel = evaluated.filter(e => e.selected && e.adjustedTlM2 != null);
   const items = sel.map(e => ({ v: e.adjustedTlM2 as number, w: Math.max(0.05, e.weight) }));
   const r0 = (v: number | null) => (v == null ? null : Math.round(v));
-  const medianTlM2 = r0(weightedQuantile(items, 0.5)), lowTlM2 = r0(weightedQuantile(items, 0.25)), highTlM2 = r0(weightedQuantile(items, 0.75));
+  const medianTlM2 = r0(weightedQuantile(items, 0.5));
+  let lowTlM2 = r0(weightedQuantile(items, p.rangeQuantile)), highTlM2 = r0(weightedQuantile(items, 1 - p.rangeQuantile));
+  if (medianTlM2 != null && p.minRangeHalfWidthPct > 0) {   // çok dar aralık: en az ± minRangeHalfWidthPct (Faz 0: 25/75 aralığı gerçek fiyatı 8'de 1 yakaladı)
+    lowTlM2 = Math.min(lowTlM2 ?? medianTlM2, Math.round(medianTlM2 * (1 - p.minRangeHalfWidthPct)));
+    highTlM2 = Math.max(highTlM2 ?? medianTlM2, Math.round(medianTlM2 * (1 + p.minRangeHalfWidthPct)));
+  }
   const toVal = (tl: number | null) => (tl == null ? null : Math.round(tl * sub.net_m2));
   const premium = opts.premiumPct ?? 0;
   const withP = (v: number | null) => (v == null ? null : Math.round(v * (1 + premium)));
