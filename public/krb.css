@@ -51,6 +51,25 @@
 .krb-legend{display:flex;gap:14px;font-size:12px;color:var(--tx2);margin:8px 0}
 .krb-dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:5px;vertical-align:middle}
 .krb-comp-wrap{margin-top:18px}
+.krb-val{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:18px;align-items:start}
+.krb-val-card{position:sticky;top:8px}
+.krb-val-big{font-size:26px;font-weight:800;letter-spacing:-.02em;margin:4px 0}
+.krb-val-range{color:var(--tx2);font-size:13px}
+.krb-val-row{display:flex;justify-content:space-between;gap:10px;font-size:13px;padding:6px 0;border-bottom:1px solid var(--border)}
+.krb-val-row b{font-variant-numeric:tabular-nums}
+.krb-conf{display:inline-block;font-weight:800;padding:2px 9px;border-radius:999px;font-size:12px}
+.krb-conf.A{background:#e5f7ea;color:#15803d}.krb-conf.B{background:#fff4e5;color:#9a5b00}.krb-conf.C{background:#fdecec;color:#9b1c1c}
+.krb-warn{font-size:12px;color:#9a5b00;background:#fff4e5;border-radius:8px;padding:6px 9px;margin-top:8px}
+.krb-tag{font-size:10.5px;padding:1px 6px;border-radius:999px;background:var(--s2);color:var(--tx2);white-space:nowrap}
+.krb-tag.out{background:#fdecec;color:#9b1c1c}
+.krb-tag.sig1{background:#e5f7ea;color:#15803d}.krb-tag.sig0{background:#fdecec;color:#9b1c1c}
+.krb-table tr.off td{opacity:.45}
+.krb-table tr.out td{background:#fff7f7}
+.krb-adj{font-size:11px;color:var(--txm)}
+.krb-prem{display:flex;gap:8px;align-items:center;margin-top:10px}
+.krb-prem input{width:70px;padding:5px 7px;border:1px solid var(--border);border-radius:8px;background:var(--bg);color:var(--tx)}
+.krb-prem textarea{flex:1;min-height:34px;padding:5px 7px;border:1px solid var(--border);border-radius:8px;background:var(--bg);color:var(--tx);font-family:var(--font);font-size:12px}
+@media (max-width:1100px){.krb-val{grid-template-columns:1fr}.krb-val-card{position:static}}
 .krb-kind{font-size:11px;padding:2px 7px;border-radius:999px;font-weight:600}
 .krb-kind.active{background:#e3efff;color:#1d4ed8}
 .krb-kind.passive{background:#fff1e0;color:#b45309}

@@ -255,8 +255,14 @@
   }
   window.onKrbProgress = function (d) { if (S.subject && d.subjectId === S.subject.id && S.busy) progress(d.step + '…', d.done, d.total); };
 
-  // ─── Emsaller ─────────────────────────────────────────────────────────────
+  // ─── Emsaller + değerleme ───────────────────────────────────────────────────
+  // Akış: havuz yüklenir → renderComps haritayı çizer → valuateNow() motoru çağırır (ilk sefer otomatik
+  // seçim) → tablo seçim kutuları + sinyal/aykırı rozetleriyle, sağda canlı değerleme kartı.
   const KIND = { active: ['Aktif', '#1d4ed8'], passive: ['Pasif', '#f59e0b'], sold: ['Satıldı', '#16a34a'] };
+  const SIG = { passive_fast: 'Hızlı kapandı', passive: 'Pasif', passive_stale: 'Satılamadı?', active: 'Aktif', active_slow: 'Yavaş', active_stale: 'Yorgun', sold: 'Satış' };
+  const OUT = { low: 'Aykırı: çok düşük', high: 'Aykırı: çok yüksek', sanity: 'Veri hatası' };
+  S.selectedIds = null; S.premium = 0; S.premiumNote = ''; S.val = null;
+
   function renderComps() {
     S.compLayer.clearLayers();
     const bounds = [];
@@ -272,18 +278,75 @@
     if (bounds.length > 1) S.map.fitBounds(bounds, { padding: [30, 30] });
     updateSteps();
     const wrap = root().querySelector('#krbComps');
-    if (!S.comps.length) { wrap.innerHTML = '<div class="krb-empty">Bu alanda havuzda emsal yok. "Emsalleri getir (Fizbot)" ile çek.</div>'; return; }
-    const sorted = [...S.comps].sort((a, b) => a.distance_m - b.distance_m);
-    wrap.innerHTML = `<div class="krb-card"><h3>Emsaller (${S.comps.length})</h3>
-      <div class="td-sub" style="margin-bottom:8px">Fiyat oranı: Fizbot'un benzerlerine göre pahalılık yorumu (− ucuz, + pahalı). Sıra: benzerleri arasında fiyat sırası. Gün: piyasada kaldığı gün. Detay sütunu "hızlı" olanlar yalnızca özet bilgiyle geldi.</div>
-      <table class="krb-table"><thead><tr><th>Tür</th><th>Kaynak</th><th>Mahalle</th><th class="num">Net / Brüt m²</th><th>Oda</th><th>Kat</th><th class="num">Yaş</th><th class="num">Fiyat (₺)</th><th class="num">₺/m²</th><th class="num">Fiyat oranı</th><th class="num">Sıra</th><th class="num">Gün</th><th>Tarih</th><th class="num">Mesafe</th><th>Detay</th><th></th></tr></thead>
-      <tbody>${sorted.map(c => { const m2 = c.net_m2 || c.brut_m2; const tl = m2 ? Math.round(c.price / m2) : null;
-        const pr = c.fz_pricing_ratio_pct != null ? `<span title="${esc(c.fz_pricing_ratio || '')}" style="color:${c.fz_pricing_ratio_pct > 0.05 ? '#b45309' : c.fz_pricing_ratio_pct < -0.05 ? '#15803d' : 'inherit'}">${c.fz_pricing_ratio_pct > 0 ? '+' : ''}${Math.round(c.fz_pricing_ratio_pct * 100)}%</span>` : '–';
-        return `<tr>
-        <td><span class="krb-kind ${c.kind}">${KIND[c.kind][0]}</span></td><td>${esc((c.portal || '').replace(' TR', ''))}</td><td>${esc(c.mahalle || '')}</td>
-        <td class="num">${fmt(c.net_m2)} / ${fmt(c.brut_m2)}</td><td>${esc(c.oda || '')}</td><td>${esc(c.kat || '')}${c.toplam_kat ? '/' + c.toplam_kat : ''}</td>
-        <td class="num">${c.bina_yasi ?? ''}</td><td class="num">${fmt(c.price)}</td><td class="num">${fmt(tl)}</td>
-        <td class="num">${pr}</td><td class="num">${c.fz_similars_position ?? '–'}</td><td class="num">${c.days_on_market ?? '–'}</td><td>${(c.price_date || '').slice(0, 10)}</td>
-        <td class="num">${fmt(c.distance_m)} m</td><td>${c.detail_level === 'full' ? 'tam' : 'hızlı'}</td><td>${c.source_url ? `<a href="${c.source_url}" target="_blank" rel="noopener">aç</a>` : ''}</td></tr>`; }).join('')}</tbody></table></div>`;
+    if (!S.comps.length) { wrap.innerHTML = '<div class="krb-empty">Bu alanda havuzda emsal yok. "Emsalleri getir (Fizbot)" ile çek.</div>'; S.val = null; return; }
+    S.selectedIds = null; // yeni havuz → otomatik seçim
+    valuateNow();
+  }
+
+  async function valuateNow() {
+    const wrap = root().querySelector('#krbComps');
+    if (!S.val) wrap.innerHTML = '<div class="drawer-loading">⏳ Değerleme hesaplanıyor…</div>';
+    try {
+      const d = await api(`/api/krb/subjects/${S.subject.id}/valuate`, { method: 'POST', body: JSON.stringify({ selectedIds: S.selectedIds, premiumPct: S.premium / 100 }) });
+      S.val = d.valuation; S.indexAvailable = d.indexAvailable;
+      if (!S.selectedIds) S.selectedIds = S.val.comps.filter(c => c.selected).map(c => c.id);
+      renderValuation();
+    } catch (e) { wrap.innerHTML = `<div class="krb-empty">Değerleme yapılamadı: ${esc(e.message)}</div>`; }
+  }
+
+  function renderValuation() {
+    const v = S.val, wrap = root().querySelector('#krbComps');
+    const byId = Object.fromEntries(v.comps.map(c => [c.id, c]));
+    const rows = [...S.comps].map(c => ({ c, e: byId[c.id] })).filter(x => x.e)
+      .sort((a, b) => (b.e.selected - a.e.selected) || (b.e.weight - a.e.weight));
+    const dropped = S.comps.length - rows.length;
+    const pct = x => (x == null ? '–' : (x > 0 ? '+' : '') + Math.round(x * 100) + '%');
+    const tableRows = rows.map(({ c, e }) => {
+      const tags = [];
+      if (e.outlier) tags.push(`<span class="krb-tag out">${OUT[e.outlier]}</span>`);
+      tags.push(`<span class="krb-tag ${e.signal.weight >= 0.8 ? 'sig1' : e.signal.weight <= 0.4 ? 'sig0' : ''}" title="${esc(e.signal.note)}">${SIG[e.signal.cls] || e.signal.cls} ×${e.signal.weight}</span>`);
+      const adj = e.adjustments.map(a => `${a.name} ${pct(a.pct)}`).join(' · ');
+      return `<tr class="${e.selected ? '' : 'off'} ${e.outlier ? 'out' : ''}">
+        <td><input type="checkbox" data-id="${c.id}" ${e.selected ? 'checked' : ''}></td>
+        <td><span class="krb-kind ${c.kind}">${KIND[c.kind][0]}</span></td>
+        <td>${tags.join(' ')}</td>
+        <td class="num">${e.score.total}</td>
+        <td>${esc(c.mahalle || '')}<div class="krb-adj">${esc((c.portal || '').replace(' TR', ''))} · ${fmt(c.distance_m)} m · ${c.detail_level === 'full' ? 'tam' : 'hızlı'}</div></td>
+        <td class="num">${fmt(c.net_m2)} / ${fmt(c.brut_m2)}</td><td>${esc(c.oda || '')}</td><td>${esc(c.kat || '')}${c.toplam_kat ? '/' + c.toplam_kat : ''}</td><td class="num">${c.bina_yasi ?? ''}</td>
+        <td class="num">${fmt(c.price)}</td><td class="num">${fmt(e.tlM2)}</td>
+        <td class="num"><b>${fmt(e.adjustedTlM2)}</b><div class="krb-adj">${adj || '—'}</div></td>
+        <td class="num">${c.days_on_market ?? '–'}</td><td class="num">${c.fz_pricing_ratio_pct != null ? pct(c.fz_pricing_ratio_pct) : '–'}</td>
+        <td>${(c.price_date || '').slice(0, 10)}</td>
+        <td>${c.source_url ? `<a href="${c.source_url}" target="_blank" rel="noopener">aç</a>` : ''}</td></tr>`;
+    }).join('');
+    const cc = v.crossChecks.map(x => `<div class="krb-val-row"><span>${esc(x.name)}</span><b>${fmt(x.tlM2 && Math.round(x.tlM2))} ₺/m² ${x.diffPct != null ? `<span style="color:${Math.abs(x.diffPct) > 15 ? '#b45309' : 'var(--txm)'}">(${x.diffPct > 0 ? '+' : ''}${x.diffPct}%)</span>` : ''}</b></div>`).join('');
+    wrap.innerHTML = `<div class="krb-val">
+      <div class="krb-card"><h3>Emsaller (${S.comps.length})${dropped ? ` <span class="krb-tag">${dropped} tanesi 12 aydan eski, dışarıda</span>` : ''}</h3>
+        <div class="td-sub" style="margin-bottom:8px">Kutular seçimi değiştirir, değer anında yeniden hesaplanır. Rozet: yayında kalma süresi × fiyat konumu sinyali (× ağırlık). Düzeltilmiş ₺/m²: tarih (KFE), pazarlık payı ve nitelik düzeltmeleri emsale uygulanmış hali.</div>
+        <div style="overflow-x:auto"><table class="krb-table"><thead><tr><th></th><th>Tür</th><th>Sinyal</th><th class="num">Puan</th><th>Mahalle</th><th class="num">Net / Brüt</th><th>Oda</th><th>Kat</th><th class="num">Yaş</th><th class="num">Fiyat</th><th class="num">₺/m²</th><th class="num">Düzeltilmiş ₺/m²</th><th class="num">Gün</th><th class="num">Fizbot</th><th>Tarih</th><th></th></tr></thead>
+        <tbody>${tableRows}</tbody></table></div>
+        <div class="krb-actions"><button class="krb-btn ghost" id="krbAutoSel">Otomatik seçime dön</button></div>
+      </div>
+      <div class="krb-card krb-val-card"><h3>Değerleme <span class="krb-conf ${v.confidence}">Güven ${v.confidence}</span></h3>
+        <div class="td-sub">Olası değer${v.premiumPct ? ` (şerefiye ${pct(v.premiumPct)} dahil)` : ''}</div>
+        <div class="krb-val-big">${v.valueWithPremium ? fmt(v.valueWithPremium) + ' ₺' : '—'}</div>
+        <div class="krb-val-range">Aralık ${fmt(v.lowWithPremium)} – ${fmt(v.highWithPremium)} ₺ · ${fmt(v.medianTlM2)} ₺/m² × ${fmt(S.subject.net_m2)} m²</div>
+        ${v.listPrice ? `<div class="krb-val-row"><span>Liste fiyatı önerisi · hızlı satış</span><b>${fmt(v.listPrice.fast)} ₺</b></div>
+        <div class="krb-val-row"><span>· piyasa</span><b>${fmt(v.listPrice.market)} ₺</b></div>
+        <div class="krb-val-row"><span>· iddialı</span><b>${fmt(v.listPrice.ambitious)} ₺</b></div>` : ''}
+        <div class="krb-val-row"><span>Seçili emsal</span><b>${v.selectedCount} (${v.passiveOrSoldCount} pasif/satış)</b></div>
+        <div class="krb-val-row"><span>Tarih düzeltmesi</span><b>${S.indexAvailable ? 'TCMB KFE İstanbul' : 'endeks yok'}</b></div>
+        ${cc}
+        <div class="krb-prem"><label>Şerefiye %</label><input type="number" id="krbPrem" step="1" min="-30" max="30" value="${S.premium}"><textarea id="krbPremNote" placeholder="Gerekçe (rapora yazılır)">${esc(S.premiumNote)}</textarea></div>
+        ${v.confidenceNotes.length ? `<div class="krb-warn">${v.confidenceNotes.map(esc).join(' · ')}</div>` : ''}
+        ${v.warnings.length ? `<div class="krb-warn">${v.warnings.map(esc).join(' · ')}</div>` : ''}
+        <div class="krb-actions"><button class="krb-btn" id="krbReport" disabled title="Rapor bir sonraki adımda">Rapor oluştur</button></div>
+      </div></div>`;
+    wrap.querySelectorAll('input[type=checkbox][data-id]').forEach(cb => cb.onchange = () => {
+      const set = new Set(S.selectedIds || []); cb.checked ? set.add(cb.dataset.id) : set.delete(cb.dataset.id); S.selectedIds = [...set]; valuateNow();
+    });
+    wrap.querySelector('#krbAutoSel').onclick = () => { S.selectedIds = null; valuateNow(); };
+    const prem = wrap.querySelector('#krbPrem'); prem.onchange = () => { S.premium = Number(prem.value) || 0; valuateNow(); };
+    wrap.querySelector('#krbPremNote').onchange = e => { S.premiumNote = e.target.value; };
   }
 })();
