@@ -8,6 +8,7 @@
     "build": "tsc",
     "start": "node dist/server.js",
     "test": "playwright test -c tests/playwright.config.ts",
+    "test:practice": "tsc && node tests/practice/score.test.js",
     "test:krb": "tsc && node tests/krb/engine.test.js"
   },
   "dependencies": {

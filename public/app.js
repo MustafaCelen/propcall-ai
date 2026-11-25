@@ -523,6 +523,9 @@ function connectSSE() {
     toast('Özet hazırlandı', 'success');
   });
 
+  src.addEventListener('practice-evaluating', e => { try { window.onPracticeEvaluating?.(JSON.parse(e.data)); } catch (err) { console.error(err); } });
+  src.addEventListener('practice-evaluated', e => { try { window.onPracticeEvaluated?.(JSON.parse(e.data)); } catch (err) { console.error(err); } });
+
   src.addEventListener('summary-error', e => {
     const { error } = JSON.parse(e.data);
     toast('Özet hatası: ' + error, 'error');

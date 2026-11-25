@@ -21,7 +21,9 @@ import { initDb } from './db';
 import pool from './db';
 import { generateCallSummary } from './ai';
 import { isPhoneBlocked, addToDoNotCallList, listDoNotCallEntries, removeFromDoNotCallList, normalizePhone, detectDncRequest } from './dncList';
-import { ROLEPLAY_PERSONAS, getRoleplayPersona } from './personas';
+import { getPracticeScenario } from './practice/scenarios';
+import { withSpeechRules } from './practice/speech';
+import practiceRouter, { setPracticeBroadcaster, evaluatePracticeCall } from './practice/routes';
 import {
   createVapiCall, endVapiCall, getVapiCredit, getAssistantSystemPrompt, updateAssistantSystemPrompt,
   getSignedRecordingUrl, verifyVapiApiKey, getAssistantConfig, updateAssistantConfig, updateAssistantServer,
@@ -747,6 +749,7 @@ function broadcast(userId: string, event: string, data: unknown): void {
   clients.forEach(c => { try { c.write(msg); } catch { clients.delete(c); } });
 }
 setKrbBroadcaster(broadcast);
+setPracticeBroadcaster(broadcast);
 
 app.get('/api/events', requireUserAuth, (req: Request, res: Response) => {
   res.set({ 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache',
@@ -823,51 +826,20 @@ app.post('/api/call', requireUserAuth, async (req: Request, res: Response) => {
   }
 });
 
-// ─── ROLEPLAY PRATİK ─────────────────────────────────────────────────────────
-// Danışmanın tarayıcıdan mikrofonla, telefon çevirmeden, AI'ın canlandırdığı bir
-// müşteri persona ile (v1: FSBO) canlı pratik yaptığı akış — bkz. src/personas.ts.
-// Gerçek arama gibi aynı jeton bakiyesinden ücretlendirilir (CALL_MINUTE_RATE_TRY).
-//
-// ROLEPLAY_FREE=true olan ortamlarda (staging) pratik görüşmeler ücretsizdir:
-// bakiye ön-kontrolü atlanır ve end-of-call-report'ta jeton düşülmez. Production'da
-// bu değişken TANIMSIZ bırakılır — orada pratik normal şekilde ücretlendirilir.
-const ROLEPLAY_FREE = process.env.ROLEPLAY_FREE === 'true';
-
-app.get('/api/roleplay/personas', requireUserAuth, wrap(async (_req: Request, res: Response) => {
-  // systemPrompt BİLEREK response'a dahil edilmez — persona sürprizi bozulmasın
-  // ve gerçek prompt sadece sunucu tarafında (assistant-overrides ucunda) kullanılsın.
-  // briefing ise TAM TERSİNE danışmanın görüşme ÖNCESİ görmesi gereken hazırlık
-  // bilgisi (mülk, fiyat, itirazlar) — bunu saklamanın hiçbir faydası yok.
-  const personas = ROLEPLAY_PERSONAS.map(({ id, family, difficulty, label, description, briefing }) =>
-    ({ id, family, difficulty, label, description, briefing }));
-  return res.json({ success: true, data: { personas, ratePerMinute: CALL_MINUTE_RATE_TRY } });
-}));
-
+// ─── PRATİK YAP (kitapçık senaryoları) ───────────────────────────────────────
+// Danışman tarayıcıdan mikrofonla, AI'ın canlandırdığı satıcıyla listeleme masası pratiği yapar —
+// bkz. src/practice/scenarios.ts (18 senaryo) ve src/practice/eval.ts (hakem). Mustafa'nın kararı
+// (2026-11-25): pratik görüşmeler ŞİMDİLİK ÜCRETSİZ — bakiye kontrolü ve dakika ücreti yok.
 app.get('/api/roleplay/assistant-overrides/:personaId', requireUserAuth, async (req: Request, res: Response) => {
   try {
-    const persona = getRoleplayPersona(req.params.personaId);
-    if (!persona) return res.status(404).json({ success: false, error: 'Persona bulunamadı' });
-
-    let affordableSeconds: number | undefined;
-    if (!ROLEPLAY_FREE) {
-      const balance = await getUserBalance(req.userId!);
-      if (balance < CALL_MINUTE_RATE_TRY) {
-        return res.status(402).json({ success: false, error: `Jeton bakiyeniz yetersiz (kalan: ${balance.toFixed(2)} TL) — en az ${CALL_MINUTE_RATE_TRY} TL gerekli` });
-      }
-      affordableSeconds = maxAffordableSeconds(balance);
-    }
-
-    // Roleplay telefon numarası çevirmiyor — resolveVapiCreds (phoneNumberId dahil
-    // TAM üçlü) DEĞİL, resolveVapiCredsForAssistant (sadece apiKey+assistantId)
-    // kullanılmalı. Aksi halde phoneNumberId'si henüz seçilmemiş (roleplay-only)
-    // bir danışman "Vapi hesap bilgileriniz tanımlı değil" hatası alır — webhook
-    // kurulumunda (provisionWebhookIfReady) düzeltilen aynı hata, burada da vardı.
+    const sc = getPracticeScenario(req.params.personaId);
+    if (!sc) return res.status(404).json({ success: false, error: 'Senaryo bulunamadı' });
     const creds = await resolveVapiCredsForAssistant(req.userId!);
     const user  = await getUserById(req.userId!);
-    const assistantOverrides = await buildRoleplayAssistantOverrides(creds, persona.systemPrompt, user?.assistantName || undefined, persona.gender, affordableSeconds);
+    const assistantOverrides = await buildRoleplayAssistantOverrides(creds, withSpeechRules(sc.persona_prompt), user?.assistantName || undefined, sc.gender, undefined);
     return res.json({ success: true, data: { assistantId: creds.assistantId, assistantOverrides } });
   } catch (err) {
-    console.error('[Roleplay] assistant-overrides hatası:', err);
+    console.error('[Practice] assistant-overrides hatası:', err);
     return res.status(500).json({ success: false, error: toClientError(err) });
   }
 });
@@ -876,33 +848,21 @@ app.post('/api/roleplay/register-call', requireUserAuth, async (req: Request, re
   try {
     const { vapiCallId, personaId } = req.body as { vapiCallId?: string; personaId?: string };
     if (!vapiCallId || !personaId) return res.status(400).json({ success: false, error: 'vapiCallId ve personaId zorunlu' });
-
-    const persona = getRoleplayPersona(personaId);
-    if (!persona) return res.status(404).json({ success: false, error: 'Persona bulunamadı' });
-
-    // Aynı call id ikinci kez register edilmeye çalışılırsa (yeniden bağlanma/çift
-    // event) sessizce mevcut kaydı kabul et — hataya düşürmeye gerek yok.
+    const sc = getPracticeScenario(personaId);
+    if (!sc) return res.status(404).json({ success: false, error: 'Senaryo bulunamadı' });
     const existingOwner = await getCallOwnerUserId(vapiCallId);
     if (existingOwner) return res.json({ success: true, data: { alreadyRegistered: true } });
-
-    if (!ROLEPLAY_FREE) {
-      const balance = await getUserBalance(req.userId!);
-      if (balance < CALL_MINUTE_RATE_TRY) {
-        return res.status(402).json({ success: false, error: 'Jeton bakiyeniz yetersiz' });
-      }
-    }
-
-    const placeholderCustomer: CustomerInfo = {
-      name: `Pratik — ${persona.label}`, phone: 'roleplay', region: '', notes: '', reference: '',
-    };
-    await createCall(req.userId!, vapiCallId, placeholderCustomer, undefined, undefined, undefined, undefined, true, personaId);
-    console.log(`[Roleplay] Kayıt: ${vapiCallId} → user=${req.userId} persona=${personaId}`);
+    const placeholderCustomer: CustomerInfo = { name: `Pratik — ${sc.book_ref} ${sc.title}`, phone: 'roleplay', region: '', notes: '', reference: '' };
+    await createCall(req.userId!, vapiCallId, placeholderCustomer, undefined, undefined, undefined, undefined, true, sc.id);
+    console.log(`[Practice] Kayıt: ${vapiCallId} → user=${req.userId} senaryo=${sc.id}`);
     return res.json({ success: true });
   } catch (err) {
-    console.error('[Roleplay] register-call hatası:', err);
+    console.error('[Practice] register-call hatası:', err);
     return res.status(500).json({ success: false, error: toClientError(err) });
   }
 });
+
+app.use('/api/practice', practiceRouter);
 
 app.delete('/api/call/:vapiCallId', requireUserAuth, async (req: Request, res: Response) => {
   try {
@@ -1294,7 +1254,8 @@ async function handleWebhook(payload: VapiWebhookPayload, routeUserId: string): 
       // kişilik bir listede aramaların yarısı meşgul çıkınca ekran uyarıyla doluyordu
       // (Zeynep, 2026-11-18). Bu aramalar için özet olmaması hata değil, beklenen durum.
       if (status === 'completed') {
-        generateSummaryForCall(vapiCallId).catch(console.error);
+        if (existing?.isPractice) evaluatePracticeCall(vapiCallId).catch(console.error);
+        else generateSummaryForCall(vapiCallId).catch(console.error);
       }
 
       // Jeton ücretlendirmesi — sadece gerçekten bağlanıp konuşulan aramalar için
@@ -1302,7 +1263,7 @@ async function handleWebhook(payload: VapiWebhookPayload, routeUserId: string): 
       // aynı vapiCallId için iki kez çağrılsa bile (webhook tekrarı) DB seviyesinde
       // korumalı, ikinci kez düşülmez.
       if (ownerId && status === 'completed' && duration && duration > 0
-          && !(ROLEPLAY_FREE && existing?.isPractice)) {
+          && !existing?.isPractice) {
         try {
           const charged = await chargeForCall(ownerId, vapiCallId, duration);
           if (charged) broadcast(ownerId, 'balance-update', { balanceTry: await getUserBalance(ownerId) });

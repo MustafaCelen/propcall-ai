@@ -511,7 +511,10 @@ Toplam MVP (Faz 0–3): **~5 hafta** tek geliştirici; Faz 1 tek başına 2 haft
    "telefon" ifadeleri bu personalarda "yüz yüze görüşme" olarak uyarlanır.
 2. **Ücret:** KARAR (Mustafa, 2026-11-25): **şimdilik ücretsiz** (bakiyeden düşülmez); sonra bakılacak.
    Teknik olarak senaryo bazlı `free` bayrağı ile uygulanır, global `ROLEPLAY_FREE`'ye bağlı kalınmaz.
-3. **Hakem modeli ve anahtar:** `claude-opus-5-5` (~$0.03/pratik) mi `claude-haiku-5-5` (~$0.001) mi; danışmanın kendi Anthropic anahtarı mı ofis anahtarı mı? (Öneri: ofis anahtarı + Opus 5.5 ile başla, κ ölçüldükten sonra Haiku'yu kalibrasyon setinde dene.)
+3. **Hakem modeli ve anahtar:** KARAR (Mustafa, 2026-11-25): **Opus** (`claude-opus-5-5`, `PRACTICE_JUDGE_MODEL`
+   ile değiştirilebilir), ofis anahtarı (`PRACTICE_JUDGE_API_KEY` → `DEFAULT_ANTHROPIC_API_KEY` → danışman anahtarı).
+   **Ek karar:** eski 21 persona (7 aile × kolay/orta/zor) kaldırıldı; yalnızca kitapçık senaryoları var.
+   Uygulama: `src/practice/{types,scenarios,eval,routes,schema,speech}.ts`, `public/roleplay.js`, `tests/practice/score.test.js`.
 4. **Birebir mi anlam mı (rakamlar):** KARAR (Mustafa, 2026-11-25): scriptteki **sabit rakamlar
    kullanılır ve doğru söylenmeli** — özellikle komisyon/hizmet bedeli oranları, 650 kişi, %60→%30,
    180 gün, 2 tur gibi kitap argümanları (`strict:true`, yanlış söylenirse "major" ceza). Senaryoya
