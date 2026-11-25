@@ -40,7 +40,10 @@ export interface EngineParams {
   domSlowDays: number;             // yorgun ilan (180)
   nearMedianPct: number;           // "medyana yakın" bandı (0.05)
   score: { distance: number; m2: number; date: number; age: number; floor: number; rooms: number; kind: number; mahalle: number };
-  selection: { min: number; max: number; threshold: number; minPassiveOrSold: number };
+  distFullM: number;               // bu mesafeye kadar tam mesafe puanı (m)
+  distZeroM: number;               // bu mesafeden sonra 0 mesafe puanı (m)
+  weightPower: number;             // ağırlık = (sinyal × puan)^weightPower — 2: en benzer emsaller baskın
+  selection: { min: number; max: number; threshold: number; minPassiveOrSold: number; by: 'weight' | 'score' };
   feature: { // emsale uygulanan nitelik düzeltmeleri (oran): emsal konudan "iyi" ise fiyatı düşürülür
     asansor: number; otopark: number; site: number; ageBandPct: number; floorGround: number; floorTop: number;
   };
@@ -53,11 +56,15 @@ export const DEFAULT_PARAMS: EngineParams = {
   sanity: { minTlM2: 10_000, maxTlM2: 2_000_000, minPrice: 500_000, minM2: 15 },
   // Faz 0 kalibrasyonu (2026-11-25, 10 gerçek kapanış): mahalle kriteri 15, pasif ilanda tam pazarlık payı,
   // aralık 20/80 + en az ±%8 → MAPE %26,0 → %22,8, yanlılık +%13 → +%6,6, aralık isabeti 2/10 → 5/10.
-  negotiationPct: 0.08, passiveNegotiationFactor: 1.0,
+  // Formül araması (2026-11-25, 17 kapanış, ~4000 formül, LOO; docs/KRB_FAZ0_SONUCLAR.md §Formül araması):
+  // ilan→satış kesintisi %14, mesafe 100/400 m, ağırlık^2, seçim benzerlik puanına göre, m² ağırlığı 30
+  // → ±%8 isabet 1/17 → 6/17, MAPE %26,6 → %19,7 (girdisi hatalı c10/c16 hariç %18,7 → %13,2).
+  negotiationPct: 0.14, passiveNegotiationFactor: 1.0,
   rangeQuantile: 0.20, minRangeHalfWidthPct: 0.08,
   domFastDays: 45, domSlowDays: 180, nearMedianPct: 0.05,
-  score: { distance: 25, m2: 20, date: 20, age: 10, floor: 10, rooms: 10, kind: 5, mahalle: 15 },
-  selection: { min: 3, max: 8, threshold: 60, minPassiveOrSold: 3 },
+  score: { distance: 25, m2: 30, date: 20, age: 10, floor: 10, rooms: 10, kind: 5, mahalle: 15 },
+  distFullM: 100, distZeroM: 400, weightPower: 2,
+  selection: { min: 3, max: 8, threshold: 60, minPassiveOrSold: 3, by: 'score' },
   feature: { asansor: 0.03, otopark: 0.03, site: 0.05, ageBandPct: 0.02, floorGround: 0.05, floorTop: 0.02 },
   maxCompAgeMonths: 12,
 };
@@ -176,7 +183,7 @@ export function similarity(sub: EngineSubject, c: EngineComparable, now: Date, p
   const w = p.score; const parts: Record<string, number> = {};
   const lin = (x: number, full: number, zero: number) => x <= full ? 1 : x >= zero ? 0 : 1 - (x - full) / (zero - full);
   const dist = c.lat != null && c.lng != null ? haversineMeters({ lat: sub.lat, lng: sub.lng }, { lat: c.lat, lng: c.lng }) : 1000;
-  parts.distance = w.distance * lin(dist, 300, 1000);
+  parts.distance = w.distance * lin(dist, p.distFullM, p.distZeroM);
   const m2 = usableM2(c, p);
   parts.m2 = m2 ? w.m2 * lin(Math.abs(m2 - sub.net_m2) / sub.net_m2, 0.05, 0.20) : w.m2 * 0.3;
   const age = Math.max(0, monthsBetween(c.price_date, now));
@@ -277,13 +284,14 @@ export function valuate(sub: EngineSubject, comps: EngineComparable[], opts: Val
     const signal = classifySignal(c, rawMedian, p);
     const score = similarity(sub, c, now, p);
     const adj = adjustments(sub, c, opts.index ?? null, now, p);
-    const weight = Math.round(signal.weight * score.total) / 100;   // 0–1
+    const weight = Math.round(Math.pow(signal.weight * score.total / 100, p.weightPower) * 1000) / 1000;   // 0–1
     return { id: c.id, kind: c.kind, tlM2: m2 ? Math.round(c.price / m2) : null, outlier, signal, score, adjusted: adj.adjusted, adjustedTlM2: adj.adjustedTlM2,
              adjustments: adj.list, weight, autoSelected: false, selected: false, warnings: adj.warnings };
   });
 
   // Otomatik seçim: aykırı olmayan, eşiği geçen, ağırlığı en yüksek N; en az minPassiveOrSold pasif/satılmış
-  const eligible = evaluated.filter(e => !e.outlier && e.adjustedTlM2 != null).sort((a, b) => b.weight - a.weight);
+  const eligible = evaluated.filter(e => !e.outlier && e.adjustedTlM2 != null)
+    .sort((a, b) => (p.selection.by === 'score' ? b.score.total - a.score.total : b.weight - a.weight) || b.weight - a.weight);
   const auto: EvaluatedComp[] = [];
   for (const e of eligible) { if (auto.length >= p.selection.max) break; if (e.score.total >= p.selection.threshold || auto.length < p.selection.min) auto.push(e); }
   const ps = auto.filter(e => e.kind !== 'active').length;

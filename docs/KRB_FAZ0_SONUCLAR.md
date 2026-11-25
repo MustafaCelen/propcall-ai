@@ -46,6 +46,51 @@ c09 +1 ✓ · c10 +78 · c11 +9 ✓ · c12 −18 · c13 +5 ✓ · c14 −35 · c
    183 bin vs gerçek 171 bin; motor 236 bin). Motor sonucu ile ofis medyanı arasında %20+ fark varsa
    raporda uyarı veriliyor; ağırlıklı birleşim (örn. %70 motor + %30 ofis medyanı) denenebilir.
 
+## Formül araması (2026-11-25 öğleden sonra, 17 vaka, havuz sabit)
+
+Soru: hangi emsaller hesaba girsin, ağırlıkları ne olsun ki satışların çoğu ±%8'e düşsün? Yöntem:
+(1) emsal düzeyinde "oracle" analizi — her emsalin tarih düzeltmeli ₺/m²'si gerçek satışa ne kadar yakın,
+hangi özellik iyi emsali ayırıyor; (2) ~4000 rastgele formül (filtre × ağırlık × merkez × seçim), ilan→satış
+kesintisi leave-one-out ile diğer vakalardan öğrenilerek; (3) işaret edilen değişiklikler gerçek motora
+parametre olarak eklenip SABİT kesintiyle doğrulandı. Araçlar: `scratchpad/krb_formula_search.js`
+(oracle | variants | search), `krb_engine_ab.js` (motor A/B).
+
+**Bulgular**
+
+1. **Hiçbir emsal özelliği tek başına "iyi emsal"i ayırmıyor.** Tür, DOM, mesafe, mahalle, m² farkı,
+   Fizbot fiyat konumu: her kovada emsalin kendisi ±%8 içinde kalma oranı %14–22. Hata emsal ağırlığında
+   değil, havuzun konumunda/konu mülkün niteliğinde.
+2. **İki vaka çifti aynı havuzu paylaşıyor** (c01/c13 Akatlar: satışlar %55 farklı; c02/c06 Nispetiye:
+   %24 farklı). Hiçbir havuz formülü ikisini birden tutamaz → bu veriyle tavan 15/17, gerçekçi tavan
+   ~8–9/17. Aynı 6 vaka her formülde uzak (c06, c07, c08, c10, c14, c16): yaş/kat/konum girdisi eksik
+   ya da hatalı.
+3. **İlan → satış boşluğu %8 değil ~%14.** Havuz medyanına göre gerçek satış medyanı −%15; öğrenilen
+   kesinti formüller arasında %12–15'te kararlı. Aktif/pasif ayrımı anlamlı fark vermedi.
+4. **Az ve en benzer emsal, kare ağırlık.** En iyi 50 formülde m² çekirdeği %88 (tüm uzayda %61),
+   benzerlik puanına göre ilk-K seçimi %64 (%21), sinyal^2 %84 (%61); ortalama/geometrik/budanmış
+   ortalama hiç yok → ağırlıklı medyan kalıyor. Mesafe çekirdeği 100/400 m (eski 300/1000).
+5. Yalnız-pasif, yalnız-aktif, en-yakın-K, mahalle zorunlu, Fizbot cezası, yorgun ilan atma: tek
+   başına ±1 vaka, tutarlı kazanç yok.
+
+**Yeni varsayılanlar (motor A/B, sabit kesinti, LOO yok):**
+
+| Adım | ±8 | ±12 | MAPE | medyan | yanlılık | c10/c16 hariç MAPE |
+|---|---|---|---|---|---|---|
+| Eski varsayılan | 1/17 | 3 | %26,6 | %21,1 | +8,6 | %18,7 |
+| + pazarlık %14 | 4/17 | 5 | %23,9 | %19,6 | +1,5 | %17,2 |
+| + mesafe 100/400 | 4/17 | 5 | %22,4 | %18,3 | +2,7 | %15,9 |
+| + ağırlık² | 5/17 | 6 | %22,0 | %18,8 | +2,1 | %15,6 |
+| + seçim puana göre | 6/17 | 7 | %20,6 | %14,6 | +4,2 | %14,0 |
+| **+ m² ağırlığı 30 (yeni)** | **6/17** | **7** | **%19,7** | **%14,9** | **+4,4** | **%13,2** (medyan %12,1) |
+
+Vaka bazında (yeni): c01 −17 · c02 −1 ✓ · c03 +3 ✓ · c04 +2 ✓ · c05 −6 ✓ · c06 −23 · c07 +25 · c08 −24 ·
+c09 +7 ✓ · c10 +46 · c11 +2 ✓ · c12 −12 · c13 +15 · c14 −37 · c15 −10 · c16 +91 · c17 +15.
+Rastgele aramanın LOO en iyisi 7–8/17 idi; parametreler aynı 17 vakadan türediği için bir miktar iyimser.
+Gerçek test: danışman girişli (pin binada, yaş/kat dolu) yeni kapanışlar.
+
+Yan etkiler: pazarlık payı liste fiyatı önerisini de besliyor → hızlı +%7, piyasa +%14, iddialı +%24,5
+(eskiden +4/+8/+14). Güven derecesi hâlâ cömert: c07/c10/c14 "A" aldı; A için yayılım şartı sıkılaştırılmalı.
+
 ## Sıradaki adımlar
 
 - c18–c20 ertesi gün koşulur (kota). Faz 0'ı danışman eliyle tekrar: aynı 17 mülkte pini binaya koy,

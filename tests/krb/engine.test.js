@@ -84,7 +84,7 @@ test('valuate: otomatik seçim aykırıları dışlar, ağırlıklı medyan × m
   const out = v.comps.find(c => c.id === 'out');
   assert.strictEqual(out.outlier, 'high'); assert.strictEqual(out.selected, false);
   assert.strictEqual(v.selectedCount, 5);
-  assert.ok(v.value > 19_000_000 && v.value < 24_000_000, 'değer makul: ' + v.value);
+  assert.ok(v.value > 18_000_000 && v.value < 23_000_000, 'değer makul (≈22 M × 0,86 pazarlık payı): ' + v.value);
   assert.ok(v.low <= v.value && v.value <= v.high);
   assert.strictEqual(v.value, Math.round(v.medianTlM2 * 110));
   assert.ok(['A', 'B'].includes(v.confidence), 'güven ' + v.confidence + ' ' + v.confidenceNotes.join(';'));
