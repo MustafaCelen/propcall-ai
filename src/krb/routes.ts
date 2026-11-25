@@ -7,7 +7,7 @@ import { DEFAULT_OFFICE_ID } from './schema';
 import { requestOtp, connectWithCode, disconnect, connectionStatus, fetchComparables, normalizeTrPhone, FizbotError } from './fizbot';
 import { validateSubject, createSubject, updateSubject, getSubject, listSubjects, comparablesForSubject } from './subjects';
 import { valuate, EngineComparable, median, usableM2 } from './engine';
-import { getIndexSeries, SERIES_ISTANBUL } from './index';
+import { getIndexSeries, SERIES_ISTANBUL, buildMarketSnapshot } from './index';
 import { saveReport, getReport, listReports, getReportByToken, renderReportHtml } from './report';
 import pool from '../db';
 
@@ -168,7 +168,8 @@ router.post('/subjects/:id/reports', requireUserAuth, json, async (req: Request,
     if (!s.net_m2) return fail(res, 400, 'Konu mülkün net m² değeri gerekli');
     const r = await runValuation(req.userId!, s, req.body || {});
     if (!r.valuation.value) return fail(res, 400, 'Değer üretilemedi: en az 3 kullanılabilir emsal gerekli');
-    const saved = await saveReport(req.userId!, s, r.inputs, r.valuation, r.comparables);
+    const market = await buildMarketSnapshot().catch(err => { console.warn('[KRB] piyasa görünümü alınamadı:', (err as Error).message); return null; });
+    const saved = await saveReport(req.userId!, s, r.inputs, r.valuation, r.comparables, market);
     return res.json({ success: true, data: { id: saved.id, version: saved.version, shareToken: saved.share_token, viewUrl: `/krb/r/${saved.share_token}` } });
   } catch (err) { return handle(res, err); }
 });
@@ -188,7 +189,7 @@ router.get('/reports/:id/pdf', requireUserAuth, async (req: Request, res: Respon
     if (!r) return fail(res, 404, 'Rapor bulunamadı');
     const { htmlToPdf } = await import('./pdf');
     const { rows } = await pool.query(`SELECT name, email FROM users WHERE id=$1`, [req.userId!]);
-    const pdf = await htmlToPdf(renderReportHtml({ ...r, agent_name: rows[0]?.name ?? null, agent_email: rows[0]?.email ?? null }));
+    const pdf = await htmlToPdf(renderReportHtml({ ...r, agent_name: rows[0]?.name ?? null, agent_email: rows[0]?.email ?? null }, { market: await marketFor(r) }));
     res.set({ 'Content-Type': 'application/pdf', 'Content-Disposition': `attachment; filename="KRB-${r.id}-v${r.version}.pdf"` });
     return res.send(pdf);
   } catch (err) { return handle(res, err); }
@@ -197,7 +198,13 @@ router.get('/reports/:id/pdf', requireUserAuth, async (req: Request, res: Respon
 // Paylaşım görünümü (token ile, oturum gerekmez) — server.ts '/krb/r/:token' bunu çağırır.
 export async function renderSharedReport(token: string): Promise<string | null> {
   const r = await getReportByToken(token);
-  return r ? renderReportHtml(r) : null;
+  return r ? renderReportHtml(r, { market: await marketFor(r) }) : null;
+}
+
+// Piyasa görünümü raporla dondurulur; piyasa bölümünden önce kaydedilmiş raporlarda render anında hesaplanır.
+async function marketFor(r: { inputs: any }) {
+  if (r.inputs?.market) return r.inputs.market;
+  return buildMarketSnapshot().catch(() => null);
 }
 
 export default router;

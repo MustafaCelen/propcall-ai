@@ -506,8 +506,11 @@ Toplam MVP (Faz 0–3): **~5 hafta** tek geliştirici; Faz 1 tek başına 2 haft
 
 ### D.4 Mustafa'nın karar vermesi gereken noktalar
 
-1. **Bağlam:** Kitap scriptleri **masa başı** için. Sesli pratik "telefonda listeleme görüşmesi" olarak mı kurgulanacak, yoksa persona "masada oturuyoruz" kurgusuyla mı? (Öneri: masa kurgusu; `SPEECH_RULES`'taki "telefon" ifadeleri bu personalarda "yüz yüze görüşme" olarak değiştirilir.)
-2. **Ücret:** Kitap pratikleri bakiyeden düşülecek mi? (Öneri: ofis eğitim amaçlı olduğu için ücretsiz veya ofis hesabından; mevcut `ROLEPLAY_FREE` global, senaryo bazlı bayrak gerekir.)
+1. **Bağlam:** KARAR (Mustafa, 2026-11-25): pratik **uygulama içinden** yapılır, dışarıya telefon araması
+   yok (zaten böyle). Persona kurgusu kitaptaki gibi **listeleme masası / yüz yüze görüşme**; `SPEECH_RULES`'taki
+   "telefon" ifadeleri bu personalarda "yüz yüze görüşme" olarak uyarlanır.
+2. **Ücret:** KARAR (Mustafa, 2026-11-25): **şimdilik ücretsiz** (bakiyeden düşülmez); sonra bakılacak.
+   Teknik olarak senaryo bazlı `free` bayrağı ile uygulanır, global `ROLEPLAY_FREE`'ye bağlı kalınmaz.
 3. **Hakem modeli ve anahtar:** `claude-opus-5-5` (~$0.03/pratik) mi `claude-haiku-5-5` (~$0.001) mi; danışmanın kendi Anthropic anahtarı mı ofis anahtarı mı? (Öneri: ofis anahtarı + Opus 5.5 ile başla, κ ölçüldükten sonra Haiku'yu kalibrasyon setinde dene.)
 4. **Birebir mi anlam mı (rakamlar):** KARAR (Mustafa, 2026-11-25): scriptteki **sabit rakamlar
    kullanılır ve doğru söylenmeli** — özellikle komisyon/hizmet bedeli oranları, 650 kişi, %60→%30,
