@@ -91,6 +91,37 @@ Gerçek test: danışman girişli (pin binada, yaş/kat dolu) yeni kapanışlar.
 Yan etkiler: pazarlık payı liste fiyatı önerisini de besliyor → hızlı +%7, piyasa +%14, iddialı +%24,5
 (eskiden +4/+8/+14). Güven derecesi hâlâ cömert: c07/c10/c14 "A" aldı; A için yayılım şartı sıkılaştırılmalı.
 
+## Faz 0b — "danışman girişi" simülasyonu (2026-11-26, 20 vaka)
+
+Soru: pin binada, alan çizili, yaş/kat/asansör/otopark/site dolu olsa hata nereye iner? Yapılan: Databank
+açıklamalarından apartman/site adları çıkarıldı (Önal Apt, Petek Sitesi, Arya Sitesi, Akyap Sitesi, Geylani
+Sitesi, Tunçman Apt…); 6 vaka site/bina düzeyinde (OSM Overpass, Photon, Fizbot ilan koordinatı), kalanı doğru
+sokak merkezi; 250 m yarıçaplı çokgen; tüm nitelikler girildi; Fizbot'tan taze havuz (20 vaka, kota tam);
+motor koşuldu. Araçlar: `scratchpad/faz0b_geocode.js`, `faz0b_run.js`, `faz0b_pool.json`.
+
+**Sonuç: hipotez çürüdü.** 17 ortak vakada MAPE %19,7 → %39,8 (yeni formül), eski formülle %26,6 → %37,2.
+20 vakada ±8 isabet 3/20, yanlılık +%12. Pinler çoğunlukla <150 m oynadı; fark pinde değil. Dar alan
+(250 m) havuzu küçültüp daha pahalı ürün sınıfına kaydırdı (c05, c09, c13, c17). 600 m kalmalı.
+
+**Formül yeni havuzda hiç fark yaratmıyor:** 8 varyant (eski formül → pazarlık %14 → mesafe → ağırlık² →
+seçim → m² 30 → pazarlık %20 → 12 emsal) MAPE %33–36 bandında. Dünkü kalibrasyon eski havuza özgüydü;
+yeni varsayılanlar GEÇİCİ sayılmalı, bir daha ince ayar yapılmamalı.
+
+**Asıl bulgu — yer gerçeği (Databank) ile ilan havuzu uyuşmuyor.** Eski ve yeni havuz medyanı gerçek
+satışın %30–160 üstünde: c03 +65, c07 +33, c10 +161, c13 +61, c16 +105, c17 +94. Aynı dairenin ilanı bulunan
+üç vakada ilan→satış: c16 Geylani 20,3 M → 19,5 M (−%4, 30 günde kalkmış; Databank net 90 m², ilan 100 m²),
+c14 Arya 34 M → 24,5 M (−%28), c15 Akyap 21,5 M → 20 M (−%7). Geylani Sitesi 203 k/m² iken 250 m çevresi
+465 k/m² (Etiler yeni projeler): aynı mahallede ürün sınıfı 2× fark. "Komşu ilan" yanıltıcı, "aynı site/bina
+ilanı" en güçlü emsal.
+
+**Çıkarımlar**
+1. Önce yer gerçeğini doğrula: c03, c07, c10, c13, c16, c17 satış fiyatları tam bedel mi, m² hangi ölçü?
+   Kapanışı yapan danışmanla teyit edilmeden bu vakalar kalibrasyonda kullanılmamalı.
+2. Motor: konu mülke "site/bina adı" alanı; ilan başlığı eşleşen emsale baskın ağırlık; kısa sürede kalkan
+   pasif aynı-site ilanında pazarlık payı %14 değil ~%4.
+3. Kapanış girişinde ilan fiyatı + ilan linki zorunlu: pazarlık payı ancak böyle ölçülür (3 örnek: %4–28).
+4. Ofis kapanışları doğrudan emsal (500 m, 12 ay, kind: sold) — ilan havuzundan bağımsız ikinci ayak.
+
 ## Sıradaki adımlar
 
 - c18–c20 ertesi gün koşulur (kota). Faz 0'ı danışman eliyle tekrar: aynı 17 mülkte pini binaya koy,
