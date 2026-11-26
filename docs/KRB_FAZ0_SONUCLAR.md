@@ -122,6 +122,14 @@ ilanı" en güçlü emsal.
 3. Kapanış girişinde ilan fiyatı + ilan linki zorunlu: pazarlık payı ancak böyle ölçülür (3 örnek: %4–28).
 4. Ofis kapanışları doğrudan emsal (500 m, 12 ay, kind: sold) — ilan havuzundan bağımsız ikinci ayak.
 
+**Ek (2026-11-26 öğleden sonra):** Havuzlarda ofisin kendi ilanları bulundu (11 vaka; m²/oda/kat/yaş/kalkış
+ayı eşleşmesi, `scratchpad` arama): ilan→satış −2…−12 %, medyan ≈ −5 %. Databank fiyatları doğru; şişkin olan
+çevre havuzu. "Hızlı kalkan, medyan altı pasif" filtresi (MAPE 22–26) ve **ofis kapanış medyanı harmanı**
+(mahalle, 12 ay, m² ±30, kendisi hariç, `office_blend.js`) de işe yaramadı: ofis medyanı vakaya göre
+−50…+136 % sapıyor (Bebek, Şişli Merkez, Etiler'de aynı mahallede 2× ürün sınıfı farkı); ağırlık arttıkça
+MAPE kötüleşiyor. Sonuç: eldeki hiçbir kaynak kombinasyonu bu piyasada ±%8'e ulaşmıyor; motor çıktısı
+"aralık + kanıt tablosu" olarak konumlanmalı, nokta tahmin olarak değil.
+
 ## Sıradaki adımlar
 
 - c18–c20 ertesi gün koşulur (kota). Faz 0'ı danışman eliyle tekrar: aynı 17 mülkte pini binaya koy,
