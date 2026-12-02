@@ -1,6 +1,8 @@
 // Pratik Yap — tüm kitapçık personalarına ortak sesli konuşma kuralları (listeleme masası kurgusu).
 // Eski src/personas.ts SPEECH_RULES'un yüz yüze görüşmeye uyarlanmış hâli: Mustafa'nın kararı
 // (2026-11-25) — pratik uygulama içinde, persona kurgusu kitaptaki gibi masa başı.
+import type { PracticeStart } from './types';
+
 const SPEECH_RULES = `[Sesli Konuşma Kuralları — HEPSİNDEN ÖNCE GELİR]
 Bu YÜZ YÜZE bir görüşme: emlak danışmanıyla aynı masada oturuyorsunuz, evinizi satışa çıkarma
 konusunu konuşuyorsunuz. Metin yazmıyorsun, KONUŞUYORSUN.
@@ -21,10 +23,13 @@ konusunu konuşuyorsunuz. Metin yazmıyorsun, KONUŞUYORSUN.
   ASLA kullanma. Sen gerçek bir insansın.
 - Bir SCRIPT okumuyorsun. Aşağıdaki bilgiler senin hafızan — konuşma nereye giderse
   oradan doğal olarak hatırlarsın, sırayla anlatmazsın.
-- Danışman konuşmayı açar; sen ilk sözü söylemezsin. Kısa bir "Buyurun" ile beklersin.
-
 `;
 
-export function withSpeechRules(personaPrompt: string): string {
-  return SPEECH_RULES + personaPrompt;
+const OPENING_RULE: Record<PracticeStart, string> = {
+  giris: '- Danışman konuşmayı açar; sen ilk sözü söylemezsin. Kısa bir "Buyurun" ile beklersin.\n\n',
+  itiraz: '- Görüşme SENİN itiraz cümlenle açıldı; o cümle söylendi, tekrar etme. Şimdi danışmanın cevabını bekle.\n\n',
+};
+
+export function withSpeechRules(personaPrompt: string, start: PracticeStart = 'giris'): string {
+  return SPEECH_RULES + OPENING_RULE[start] + personaPrompt;
 }

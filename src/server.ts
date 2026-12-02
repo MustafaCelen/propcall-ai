@@ -21,7 +21,7 @@ import { initDb } from './db';
 import pool from './db';
 import { generateCallSummary } from './ai';
 import { isPhoneBlocked, addToDoNotCallList, listDoNotCallEntries, removeFromDoNotCallList, normalizePhone, detectDncRequest } from './dncList';
-import { getPracticeScenario } from './practice/scenarios';
+import { getPracticeScenario, personaPromptFor } from './practice/scenarios';
 import { withSpeechRules } from './practice/speech';
 import practiceRouter, { setPracticeBroadcaster, evaluatePracticeCall } from './practice/routes';
 import {
@@ -830,14 +830,22 @@ app.post('/api/call', requireUserAuth, async (req: Request, res: Response) => {
 // Danışman tarayıcıdan mikrofonla, AI'ın canlandırdığı satıcıyla listeleme masası pratiği yapar —
 // bkz. src/practice/scenarios.ts (18 senaryo) ve src/practice/eval.ts (hakem). Mustafa'nın kararı
 // (2026-11-25): pratik görüşmeler ŞİMDİLİK ÜCRETSİZ — bakiye kontrolü ve dakika ücreti yok.
+// ?start=itiraz (varsayılan) → müşteri görüşmeyi hazır itiraz cümlesiyle açar (firstMessage);
+// ?start=giris → danışman konuşmayı açar, itiraz konu masaya gelince gelir (eski akış).
 app.get('/api/roleplay/assistant-overrides/:personaId', requireUserAuth, async (req: Request, res: Response) => {
   try {
     const sc = getPracticeScenario(req.params.personaId);
     if (!sc) return res.status(404).json({ success: false, error: 'Senaryo bulunamadı' });
+    const wanted = req.query.start === 'giris' ? 'giris' : 'itiraz';
+    const { prompt, start, firstMessage } = personaPromptFor(sc, wanted);
     const creds = await resolveVapiCredsForAssistant(req.userId!);
     const user  = await getUserById(req.userId!);
-    const assistantOverrides = await buildRoleplayAssistantOverrides(creds, withSpeechRules(sc.persona_prompt), user?.assistantName || undefined, sc.gender, undefined);
-    return res.json({ success: true, data: { assistantId: creds.assistantId, assistantOverrides } });
+    const assistantOverrides = await buildRoleplayAssistantOverrides(creds, withSpeechRules(prompt, start), user?.assistantName || undefined, sc.gender, undefined);
+    if (firstMessage) {
+      assistantOverrides.firstMessageMode = 'assistant-speaks-first';
+      assistantOverrides.firstMessage = firstMessage;
+    }
+    return res.json({ success: true, data: { assistantId: creds.assistantId, assistantOverrides, start, firstMessage } });
   } catch (err) {
     console.error('[Practice] assistant-overrides hatası:', err);
     return res.status(500).json({ success: false, error: toClientError(err) });

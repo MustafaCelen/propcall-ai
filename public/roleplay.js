@@ -3,7 +3,19 @@
 // görüşme bitince hakem (Claude) rubriğe göre puanlar ve sonuç kartı gelir (SSE practice-evaluated).
 // Sunucu: src/practice/{scenarios,eval,routes}.ts. Vapi Web SDK script-tag sürümü (settings "Sesli Test" ile aynı).
 
-const roleplayState = { scenarios: [], sections: [], overall: null, activeVapi: null, activePersonaId: null, isStarting: false, selectedSection: null, pendingEvalCallId: null, view: 'sections' };
+// startMode: 'itiraz' = müşteri görüşmeyi hazır itiraz cümlesiyle açar (varsayılan, Mustafa 2026-12-02);
+// 'giris' = danışman konuşmayı açar, itiraz konu masaya gelince gelir. panelPersonaId: açık paneldeki senaryo (📋 Senaryo butonu).
+const roleplayState = { scenarios: [], sections: [], overall: null, activeVapi: null, activePersonaId: null, panelPersonaId: null, isStarting: false, selectedSection: null, pendingEvalCallId: null, view: 'sections', startMode: 'itiraz' };
+try { const m = localStorage.getItem('rpStartMode'); if (m === 'giris' || m === 'itiraz') roleplayState.startMode = m; } catch (_) {}
+function setRoleplayStartMode(mode) {
+  roleplayState.startMode = mode;
+  try { localStorage.setItem('rpStartMode', mode); } catch (_) {}
+  document.querySelectorAll('.rp-start-mode .rp-seg button').forEach(b => b.classList.toggle('on', b.dataset.mode === mode));
+  const note = document.querySelector('.rp-start-mode .rp-start-note');
+  if (note) note.textContent = mode === 'itiraz'
+    ? 'Müşteri görüşmeyi itiraz cümlesiyle açar; siz doğrudan itirazı karşılarsınız.'
+    : 'Siz konuşmayı açarsınız; konuyu masaya getirdiğinizde itiraz gelir (kitaptaki tam akış).';
+}
 
 const RP_SECTION_ICON = { dogru_fiyat: '🏷️', hizmet_bedeli: '💼', tek_yetki: '📝', kapanis: '🤝' };
 
@@ -80,11 +92,16 @@ function renderScenarioCards() {
   const wrap = $('roleplayCards');
   const sec = roleplayState.sections.find(s => s.key === roleplayState.selectedSection);
   const list = roleplayState.scenarios.filter(s => s.section === roleplayState.selectedSection);
-  $('roleplayRateNote').textContent = 'Senaryoyu seçin, "Detay" ile kitap sayfasını ve beklenen adımları okuyun, sonra pratiğe başlayın. Müşteri masada karşınızda, konuşmayı siz açarsınız.';
+  $('roleplayRateNote').textContent = 'Senaryoyu seçin, "Detay" ile kitap sayfasını ve beklenen adımları okuyun, sonra pratiğe başlayın. Görüşme sırasında paneldeki "📋 Senaryo" ile detayları yeniden açabilirsiniz.';
   wrap.className = 'rp-cards';
+  const hasObjection = list.some(p => p.supports_objection_start);
   wrap.innerHTML = `
     <button class="rp-back-btn" id="rpBackToFamilies">← Bölümlere Dön</button>
     <div class="rp-difficulty-heading">${RP_SECTION_ICON[sec?.key] || ''} ${esc(sec?.label || '')}</div>
+    ${hasObjection ? `<div class="rp-start-mode"><span>Başlangıç:</span><span class="rp-seg">
+      <button type="button" data-mode="itiraz" class="${roleplayState.startMode === 'itiraz' ? 'on' : ''}">⚡ İtirazdan başla</button>
+      <button type="button" data-mode="giris" class="${roleplayState.startMode === 'giris' ? 'on' : ''}">🗣️ Girişten başla</button>
+    </span><span class="rp-start-note"></span></div>` : ''}
   ` + list.map(p => `
     <div class="rp-card" data-persona-id="${p.id}">
       <div class="rp-card-head"><div class="rp-card-badge">${esc(p.book_ref)}</div>${rpScoreBadge(p.stats)}${rpTrend(p.stats?.trend)}</div>
@@ -98,13 +115,17 @@ function renderScenarioCards() {
   $('rpBackToFamilies').addEventListener('click', () => { roleplayState.selectedSection = null; renderSectionCards(); });
   wrap.querySelectorAll('.rp-card-btn').forEach(btn => btn.addEventListener('click', () => onRoleplayButtonClick(btn.dataset.personaId)));
   wrap.querySelectorAll('.rp-card-detail-link').forEach(link => link.addEventListener('click', e => { e.preventDefault(); openBriefingModal(link.dataset.personaId); }));
+  wrap.querySelectorAll('.rp-start-mode .rp-seg button').forEach(b => b.addEventListener('click', () => setRoleplayStartMode(b.dataset.mode)));
+  if (hasObjection) setRoleplayStartMode(roleplayState.startMode);
 }
 
 // ─── Brifing modalı: mülk/durum + kitap sayfası + adım adları + yasaklar ────
-function openBriefingModal(personaId) {
+// inCall=true: görüşme sırasında (📋 Senaryo) — başlat butonu gösterilmez, görüşme etkilenmez.
+function openBriefingModal(personaId, inCall = false) {
   const sc = roleplayState.scenarios.find(p => p.id === personaId);
   if (!sc) return;
   const b = sc.briefing;
+  const live = inCall || (roleplayState.activeVapi && roleplayState.activePersonaId === personaId);
   const overlay = document.createElement('div');
   overlay.className = 'rp-briefing-overlay';
   overlay.innerHTML = `
@@ -123,13 +144,13 @@ function openBriefingModal(personaId) {
         <div class="rp-briefing-row"><div class="rp-briefing-label">🚫 Yasaklar</div><div class="rp-briefing-value">${sc.forbidden.map(f => `${f.severity === 'critical' ? '⛔ ' : f.severity === 'major' ? '⚠️ ' : '• '}${esc(f.label)}`).join('<br>')}</div></div>
         <details class="rp-book"><summary>📕 Kitap sayfası (${esc(sc.book_ref)})</summary><pre>${esc(sc.book_excerpt)}</pre></details>
       </div>
-      <div class="rp-briefing-actions"><button class="btn-start rp-briefing-start">🎙️ Pratiğe Başla</button></div>
+      <div class="rp-briefing-actions">${live ? '<button class="btn-secondary rp-briefing-start">Görüşmeye Dön</button>' : '<button class="btn-start rp-briefing-start">🎙️ Pratiğe Başla</button>'}</div>
     </div>`;
   document.body.appendChild(overlay);
   const close = () => overlay.remove();
   overlay.addEventListener('click', e => { if (e.target === overlay) close(); });
   overlay.querySelector('.rp-briefing-close').addEventListener('click', close);
-  overlay.querySelector('.rp-briefing-start').addEventListener('click', () => { close(); onRoleplayButtonClick(personaId); });
+  overlay.querySelector('.rp-briefing-start').addEventListener('click', () => { close(); if (!live) onRoleplayButtonClick(personaId); });
 }
 
 function onRoleplayButtonClick(personaId) {
@@ -148,8 +169,9 @@ async function startRoleplay(personaId) {
   btn.disabled = true; btn.textContent = 'Hazırlanıyor...';
   status.textContent = ''; status.className = 'rp-card-status';
   try {
+    const startMode = sc.supports_objection_start ? roleplayState.startMode : 'giris';
     const [overridesRes, settingsRes] = await Promise.all([
-      fetch('/api/roleplay/assistant-overrides/' + encodeURIComponent(personaId)),
+      fetch('/api/roleplay/assistant-overrides/' + encodeURIComponent(personaId) + '?start=' + startMode),
       fetch('/api/settings'),
     ]);
     const overridesJson = await overridesRes.json();
@@ -158,7 +180,8 @@ async function startRoleplay(personaId) {
     if (!settingsJson.success) throw new Error(settingsJson.error || 'Ayarlar okunamadı');
     const publicKey = settingsJson.data.vapiPublicKey?.value;
     if (!publicKey) throw new Error('Önce Vapi Public Key\'inizi kaydedin (Ayarlarım → Hesap Bağlantıları)');
-    const { assistantId, assistantOverrides } = overridesJson.data;
+    const { assistantId, assistantOverrides, start: effectiveStart, firstMessage } = overridesJson.data;
+    const itirazdan = effectiveStart === 'itiraz' && !!firstMessage;
 
     await loadRoleplaySdk();
     // SDK'nın kendi yuvarlak butonu DOM'a eklenir; ona dokunulmaz (gizlemek görüşmeyi bozuyordu).
@@ -179,6 +202,7 @@ async function startRoleplay(personaId) {
     });
     vapi.on('message', (msg) => { try { if (msg?.type === 'transcript') handleTranscriptMessage(msg); } catch (e) { console.error('[Roleplay] message handler hatası:', e); } });
 
+    roleplayState.panelPersonaId = personaId;
     showTranscriptPanel(`${sc.book_ref} ${sc.title}`, 'Bağlanıyor...');
     const call = await vapi.start(assistantId, assistantOverrides);
     if (!call?.id) throw new Error('Görüşme başlatılamadı (call id alınamadı)');
@@ -187,9 +211,11 @@ async function startRoleplay(personaId) {
     roleplayState.activePersonaId = personaId;
     roleplayState.pendingEvalCallId = call.id;
     btn.disabled = false; btn.textContent = '🔴 Görüşmeyi Bitir';
-    status.textContent = '🎙️ Görüşme aktif — müşteri masada, konuşmayı siz açın.';
+    status.textContent = itirazdan ? '🎙️ Görüşme aktif — müşteri itirazını söylüyor, siz karşılayın.' : '🎙️ Görüşme aktif — müşteri masada, konuşmayı siz açın.';
     status.className = 'rp-card-status ok';
-    setTranscriptHint(`Önce siz konuşun. ${sc.briefing.kisi} karşınızda; sunumun ilgili kısmına gelin, itiraz gelecek: “${sc.objection}”`);
+    setTranscriptHint(itirazdan
+      ? `${sc.briefing.kisi} karşınızda ve itirazla söze giriyor: “${firstMessage}” — doğrudan kitaptaki adımlarla karşılayın.`
+      : `Önce siz konuşun. ${sc.briefing.kisi} karşınızda; sunumun ilgili kısmına gelin, itiraz gelecek: “${sc.objection}”`);
 
     fetch('/api/roleplay/register-call', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ vapiCallId: call.id, personaId }) })
       .catch(err => console.error('[Roleplay] register-call gönderilemedi:', err));
@@ -291,6 +317,7 @@ async function openEvaluationDetail(vapiCallId) {
     const j = await (await fetch('/api/practice/evaluations/' + encodeURIComponent(vapiCallId))).json();
     if (!j.success) throw new Error(j.error);
     const { evaluation, scenario, transcript } = j.data;
+    roleplayState.panelPersonaId = scenario.id;
     showTranscriptPanel(`${scenario.book_ref} ${scenario.title}`, '');
     const body = $('roleplayTranscriptBody'); body.innerHTML = '';
     transcript.forEach(t => appendTranscriptLine(t.role, t.text, false));
@@ -348,5 +375,13 @@ document.addEventListener('DOMContentLoaded', () => {
   if (endBtn) endBtn.addEventListener('click', () => {
     if (roleplayState.activePersonaId) endRoleplay(roleplayState.activePersonaId);
     else hideTranscriptPanel();
+  });
+  // Görüşme sırasında (veya sonuç/geçmiş panelinde) senaryo detaylarını aç — görüşmeyi etkilemez.
+  const infoBtn = $('btnRoleplayScenarioInfo');
+  if (infoBtn) infoBtn.addEventListener('click', () => {
+    const id = roleplayState.activePersonaId || roleplayState.panelPersonaId;
+    if (!id) { toast('Açık bir senaryo yok', 'error'); return; }
+    if (!roleplayState.scenarios.length) { toast('Senaryolar henüz yüklenmedi', 'error'); return; }
+    openBriefingModal(id, true);
   });
 });

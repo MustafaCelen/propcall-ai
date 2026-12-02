@@ -1157,7 +1157,12 @@ table.adm-table th.adm-num,table.adm-table td.adm-num{text-align:right;font-fami
 .rp-back-btn:hover{border-color:var(--primary);color:var(--tx)}
 .rp-difficulty-heading{grid-column:1/-1;font-family:var(--font);font-size:18px;font-weight:700;color:var(--tx);margin-top:4px}
 
-.rp-briefing-overlay{position:fixed;inset:0;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;z-index:1000;padding:20px}
+.rp-briefing-overlay{position:fixed;inset:0;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;z-index:1001;padding:20px}
+.rp-start-mode{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;margin:4px 0 10px;font-size:13px;color:var(--tx2)}
+.rp-start-mode .rp-seg{display:inline-flex;border:1px solid var(--border);border-radius:999px;overflow:hidden}
+.rp-start-mode .rp-seg button{background:transparent;border:0;color:var(--tx2);padding:5px 12px;font-size:12.5px;cursor:pointer}
+.rp-start-mode .rp-seg button.on{background:var(--primary);color:var(--on-primary)}
+.rp-transcript-actions{display:flex;gap:6px;flex-shrink:0}
 .rp-briefing-modal{background:var(--s1);border:1px solid var(--border);border-radius:var(--r);width:480px;max-width:100%;max-height:85vh;display:flex;flex-direction:column;overflow:hidden}
 .rp-briefing-header{display:flex;align-items:flex-start;justify-content:space-between;padding:16px 18px;border-bottom:1px solid var(--border)}
 .rp-briefing-title{font-family:var(--font);font-size:15px;font-weight:700;color:var(--tx)}

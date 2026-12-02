@@ -59,6 +59,30 @@ export interface PracticeBriefing {
   hedef: string;
 }
 
+/** Pratiğin başlangıç noktası: 'giris' = danışman konuşmayı açar, itiraz konu geldiğinde gelir;
+ *  'itiraz' = görüşme müşterinin hazır itiraz cümlesiyle açılır (Mustafa 2026-12-02: varsayılan). */
+export type PracticeStart = 'giris' | 'itiraz';
+
+/** Persona kurgusu — prompt metni persona(spec, start) ile iki başlangıç modunda üretilir (scenarios.ts). */
+export interface PersonaSpec {
+  isim: string;
+  yas: number;
+  semt: string;
+  cinsiyetHitap: 'Bey' | 'Hanım';
+  mulk: string;
+  fiyatBeklenti: string;
+  danismanOnerisi: string;
+  arkaPlan: string;
+  /** Danışmanın masaya getirmesi beklenen konu (itirazı tetikleyen an). */
+  konu: string;
+  /** Danışman konuyu açmazsa personanın kendi açılış cümlesi. */
+  acilis: string;
+  itirazlar: string[];
+  iknaKosulu: string;
+  tuzak: string;
+  ekHedefler?: string[];
+}
+
 export interface PracticeScenario {
   id: string;             // 'k-3.2-sure'
   book_ref: string;       // '3.2'
@@ -67,8 +91,10 @@ export interface PracticeScenario {
   /** Müşterinin söyleyeceği ana itiraz cümlesi (kart üzerinde gösterilir). */
   objection: string;
   gender: 'kadin' | 'erkek';
-  /** Persona sistem promptu — SPEECH_RULES ile sarılır (personas.ts withSpeechRules). Listeleme masası kurgusu. */
-  persona_prompt: string;
+  /** İtiraz senaryoları: persona kurgusu; prompt personaPromptFor() ile üretilir. */
+  persona_spec?: PersonaSpec;
+  /** Sabit persona promptu (yalnızca itirazsız kapanış senaryosu). SPEECH_RULES ile sarılır. */
+  persona_prompt?: string;
   briefing: PracticeBriefing;
   rubric: PracticeRubric;
   /** Kitap sayfası (sonuç kartı "Kitap sayfasını aç"). Birebir metin. */

@@ -7,7 +7,7 @@ import pool from '../db';
 import { requireUserAuth, requireAdmin } from '../auth';
 import { readCall, getCallOwnerUserId } from '../calls';
 import { getUserAnthropicKey } from '../users';
-import { PRACTICE_SCENARIOS, getPracticeScenario } from './scenarios';
+import { PRACTICE_SCENARIOS, getPracticeScenario, supportsObjectionStart } from './scenarios';
 import { evaluateTranscript, JUDGE_MODEL } from './eval';
 import { SECTION_LABEL, SECTION_WEIGHT, type PracticeScenario, type PracticeSection } from './types';
 
@@ -31,6 +31,7 @@ function publicScenario(s: PracticeScenario) {
   return {
     id: s.id, book_ref: s.book_ref, section: s.section, section_label: SECTION_LABEL[s.section], title: s.title, objection: s.objection,
     briefing: s.briefing, book_excerpt: s.book_excerpt, sort_order: s.sort_order,
+    supports_objection_start: supportsObjectionStart(s),
     steps: s.rubric.steps.map(st => ({ key: st.key, label: st.label, required: st.required })),
     forbidden: s.rubric.forbidden.map(f => ({ key: f.key, label: f.label, severity: f.severity })),
     pass_threshold: s.rubric.pass_threshold,
