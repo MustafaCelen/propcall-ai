@@ -54,12 +54,15 @@ export function applyNameRules(systemPrompt: string, scenario: Scenario): string
 // Asistanın söyleyeceği müşteri adı: Hitap varsa "Ayşe Yılmaz Hanım", yoksa sadece ad.
 // Hitap yalnızca listede açıkça verilmişse eklenir — isimden cinsiyet tahmini YOK.
 // Kayıt/CRM tarafındaki name alanı değişmez; bu sadece {{customerName}} değişkenine gider.
-export function customerSpokenName(customer: { name: string; title?: string | null }): string {
+export function customerSpokenName(customer: { name: string; title?: string | null; firstName?: string | null }): string {
   const name = (customer.name || '').trim();
   const title = (customer.title || '').trim();
   if (!title) return name;
-  if (!name) return '';
-  return `${name} ${title}`;
+  // Hitap varken yalın ad tercih edilir: "Ayşe Yılmaz Hanım" değil "Ayşe Hanım".
+  const first = (customer.firstName || '').trim();
+  const spoken = first || name;
+  if (!spoken) return '';
+  return `${spoken} ${title}`;
 }
 
 // Vapi variableValues için: bayrak kapalıysa alan boş gider — prompt'ta gözden kaçan

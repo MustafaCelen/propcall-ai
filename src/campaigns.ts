@@ -51,6 +51,7 @@ export interface CampaignContact {
   notes: string;
   reference: string;
   title?: string;      // Hitap: "Bey" | "Hanım" — Excel Hitap sütunundan, açılışta isme eklenir
+  firstName?: string;  // Yalın ad (Soyad ayrı sütunsa) — hitapla "Ayşe Hanım" denir, soyad söylenmez
   leadSource?: string; // hangi ilan/reklam/liste — raporlamada kaynak bazlı dönüşüm için
   // Müşteri veritabanından (leads) seçilerek kampanyaya eklendiyse orijinal lead'in
   // ID'si — arama sonucu geldiğinde telefon-eşleştirmesi yerine doğrudan bu ID ile

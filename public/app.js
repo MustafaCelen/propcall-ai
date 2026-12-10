@@ -2567,7 +2567,7 @@ function parseSpreadsheetRows(rawRows) {
     colSurname = findHeaderColumn(first, ['soyad', 'soyadi', 'soyisim', 'surname', 'last name', 'lastname'], ['soyad', 'soyadi', 'soyisim', 'surname', 'lastname']);
     if (colSurname === colName) colSurname = -1;
     colRegion = findHeaderColumn(first, ['bolge', 'region', 'ilce', 'semt', 'mahalle', 'il', 'sehir', 'lokasyon', 'konum'], ['bolge', 'region', 'ilce', 'semt', 'mahalle', 'sehir', 'lokasyon', 'konum']);
-    colNotes  = findHeaderColumn(first, ['not', 'notlar', 'note', 'notes', 'aciklama', 'description'], ['not', 'notlar', 'note', 'notes', 'aciklama']);
+    colNotes  = findHeaderColumn(first, ['not', 'notlar', 'note', 'notes', 'aciklama', 'description', 'etiket', 'etiketler', 'tag', 'tags'], ['not', 'notlar', 'note', 'notes', 'aciklama', 'etiket', 'etiketler']);
     colReference = findHeaderColumn(first, ['referans', 'reference', 'ref'], ['referans', 'reference', 'ref']);
     colLeadSource = findHeaderColumn(first, ['kaynak', 'source', 'ilan', 'ilan no', 'lead source', 'lead kaynagi'], ['kaynak', 'source', 'ilan']);
     // Hitap sütunu (Bey/Hanım) — açılışta "Merhaba Ayşe Hanım" diyebilmek için.
@@ -2589,6 +2589,9 @@ function parseSpreadsheetRows(rawRows) {
     const rawPhone = row[colPhone];
     const phone    = firstValidPhone(rawPhone);
     let name       = String(row[colName] || '').trim();
+    // Soyad ayrı sütundaysa yalın adı sakla: hitapla birlikte "Abdulkadir Bey" denir,
+    // soyad seslendirilmez (kayıtlardaki ad soyad birleşik kalır).
+    const firstName = colSurname >= 0 ? name : '';
     if (colSurname >= 0) {
       const sur = String(row[colSurname] || '').trim();
       if (sur && !name.toLocaleLowerCase('tr').endsWith(sur.toLocaleLowerCase('tr'))) name = (name + ' ' + sur).trim();
@@ -2617,6 +2620,7 @@ function parseSpreadsheetRows(rawRows) {
       reference: colReference >= 0 ? String(row[colReference] || '').trim() : '',
       leadSource: colLeadSource >= 0 ? String(row[colLeadSource] || '').trim() : '',
       title:     colTitle     >= 0 ? normalizeTitle(row[colTitle]) : '',
+      firstName,
     });
   }
 

@@ -1592,7 +1592,7 @@ async function callContact(entry: CampaignEngineEntry, idx: number): Promise<voi
     const customer: CustomerInfo = {
       name: (c.name || '').slice(0, 40), phone: normalizePhone(c.phone) || c.phone,
       region: c.region || '', notes: c.notes || '', reference: c.reference || '',
-      title: c.title || undefined,
+      title: c.title || undefined, firstName: c.firstName || undefined,
     };
     // Açılış A/B: senaryoda aktif varyant varsa biri seçilir ve prompt'un başına
     // eklenir; hangi varyantın kullanıldığı arama kaydına yazılır (bkz. src/opening.ts).

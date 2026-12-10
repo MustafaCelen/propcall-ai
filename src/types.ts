@@ -10,6 +10,9 @@ export interface CustomerInfo {
   // {{customerName}} "Ayşe Hanım" olur (bkz. opening.ts customerSpokenName).
   // CRM'deki ad/soyad alanına KARIŞMAZ, yalnızca seslendirmede kullanılır.
   title?: string;
+  // Yalın ad (soyad ayrı sütundan geldiyse). Hitapla birlikte "Ayşe Hanım" denir,
+  // soyad seslendirilmez. name alanı ad soyad birleşik kalır.
+  firstName?: string;
 }
 
 export interface CallCosts {
