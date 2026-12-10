@@ -20,7 +20,7 @@ import {
   getBestCallsByPhoneForCampaign, findRecentCallForPhone, BestCallInfo,
 } from './calls';
 import { getScenario } from './scenarios';
-import { pickOpeningVariant, buildCallPrompt, nameVariableValues, resolveWaitForGreeting } from './opening';
+import { pickOpeningVariant, buildCallPrompt, nameVariableValues, resolveWaitForGreeting, customerSpokenName } from './opening';
 import { resolveVapiCreds, getUserById, getUserElevenLabsKey, CALL_MINUTE_RATE_TRY, maxAffordableSeconds } from './users';
 import { getAssistantMaxDurationSeconds } from './vapi';
 import { CustomerInfo, CallSummary } from './types';
@@ -1592,6 +1592,7 @@ async function callContact(entry: CampaignEngineEntry, idx: number): Promise<voi
     const customer: CustomerInfo = {
       name: (c.name || '').slice(0, 40), phone: normalizePhone(c.phone) || c.phone,
       region: c.region || '', notes: c.notes || '', reference: c.reference || '',
+      title: c.title || undefined,
     };
     // Açılış A/B: senaryoda aktif varyant varsa biri seçilir ve prompt'un başına
     // eklenir; hangi varyantın kullanıldığı arama kaydına yazılır (bkz. src/opening.ts).
@@ -1609,7 +1610,7 @@ async function callContact(entry: CampaignEngineEntry, idx: number): Promise<voi
       agentName,
       voiceModel: scenario?.voiceModel,
       waitForGreeting: resolveWaitForGreeting(scenario, opening),
-      variableOverrides: nameVariableValues(scenario, customer.name, agentName),
+      variableOverrides: nameVariableValues(scenario, customerSpokenName(customer), agentName),
       maxDurationSeconds,
     });
     c.vapiCallId   = vapiCall.id;

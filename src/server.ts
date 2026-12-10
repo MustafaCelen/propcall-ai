@@ -58,7 +58,7 @@ import {
 } from './whatsappPersonal';
 import { getAllScenarios, getScenario, createScenario, updateScenario, deleteScenario, seedDefaultScenario } from './scenarios';
 import { findUnsupportedVariables } from './templateVariables';
-import { parseOpeningVariants, pickOpeningVariant, buildCallPrompt, nameVariableValues, resolveWaitForGreeting, computeOpeningStats, GOLDEN_OPENING_TEXT } from './opening';
+import { parseOpeningVariants, pickOpeningVariant, buildCallPrompt, nameVariableValues, resolveWaitForGreeting, computeOpeningStats, GOLDEN_OPENING_TEXT, customerSpokenName } from './opening';
 import {
   getAllCalls, readCall, readCallForUser, createCall, updateCall, updateCallForUser,
   appendTranscript, stripAudioTags, updateCosts, saveCallSummary, getCallOwnerUserId, getCallCountsByPhone,
@@ -809,7 +809,7 @@ app.post('/api/call', requireUserAuth, async (req: Request, res: Response) => {
       agentName,
       voiceModel: scenario?.voiceModel,
       waitForGreeting: resolveWaitForGreeting(scenario, opening),
-      variableOverrides: nameVariableValues(scenario, customer.name, agentName),
+      variableOverrides: nameVariableValues(scenario, customerSpokenName(customer), agentName),
       maxDurationSeconds: affordable < configured ? affordable : undefined,
     });
     const record   = await createCall(req.userId!, vapiCall.id, customer, scenario?.id, scenario?.name,

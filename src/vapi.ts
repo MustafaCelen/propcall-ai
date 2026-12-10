@@ -147,7 +147,9 @@ export async function createVapiCall(
 
   const assistantOverrides: Record<string, unknown> = {
     variableValues: {
-      customerName: customer.name,
+      // Hitap varsa "Ayşe Hanım" — senaryolu aramada variableOverrides bunu zaten ezer,
+      // senaryosuz aramada da aynı davranış olsun (bkz. opening.ts customerSpokenName).
+      customerName: customer.title ? `${customer.name} ${customer.title}`.trim() : customer.name,
       customerRegion: customer.region || 'belirtilmemiş',
       customerNotes: customer.notes || 'yok',
       customerReference: customer.reference || 'yok',

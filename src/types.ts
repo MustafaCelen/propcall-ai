@@ -6,6 +6,10 @@ export interface CustomerInfo {
   region: string;
   notes: string;
   reference: string;
+  // Hitap ("Bey" | "Hanım") — Excel'deki Hitap sütunundan gelir; açılışta
+  // {{customerName}} "Ayşe Hanım" olur (bkz. opening.ts customerSpokenName).
+  // CRM'deki ad/soyad alanına KARIŞMAZ, yalnızca seslendirmede kullanılır.
+  title?: string;
 }
 
 export interface CallCosts {

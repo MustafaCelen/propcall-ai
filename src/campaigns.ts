@@ -50,6 +50,7 @@ export interface CampaignContact {
   region: string;
   notes: string;
   reference: string;
+  title?: string;      // Hitap: "Bey" | "Hanım" — Excel Hitap sütunundan, açılışta isme eklenir
   leadSource?: string; // hangi ilan/reklam/liste — raporlamada kaynak bazlı dönüşüm için
   // Müşteri veritabanından (leads) seçilerek kampanyaya eklendiyse orijinal lead'in
   // ID'si — arama sonucu geldiğinde telefon-eşleştirmesi yerine doğrudan bu ID ile

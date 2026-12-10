@@ -2545,7 +2545,7 @@ function parseSpreadsheetRows(rawRows) {
   if (!rawRows.length) return { rows: [], skipped: [], phoneColumnFound: true };
 
   let dataStart = 0;
-  let colName = 0, colSurname = -1, colPhone = 1, colRegion = 2, colNotes = 3, colReference = -1, colLeadSource = -1;
+  let colName = 0, colSurname = -1, colPhone = 1, colRegion = 2, colNotes = 3, colReference = -1, colLeadSource = -1, colTitle = -1;
 
   // Başlık satırı her zaman 1. satırda olmaz (üstte başlık/açıklama satırları olan
   // listeler yaygın): ilk 10 satırda telefon başlığı taşıyan satırı ara.
@@ -2570,6 +2570,11 @@ function parseSpreadsheetRows(rawRows) {
     colNotes  = findHeaderColumn(first, ['not', 'notlar', 'note', 'notes', 'aciklama', 'description'], ['not', 'notlar', 'note', 'notes', 'aciklama']);
     colReference = findHeaderColumn(first, ['referans', 'reference', 'ref'], ['referans', 'reference', 'ref']);
     colLeadSource = findHeaderColumn(first, ['kaynak', 'source', 'ilan', 'ilan no', 'lead source', 'lead kaynagi'], ['kaynak', 'source', 'ilan']);
+    // Hitap sütunu (Bey/Hanım) — açılışta "Merhaba Ayşe Hanım" diyebilmek için.
+    // Cinsiyet isimden tahmin edilmez; yalnızca listede açıkça yazılıysa kullanılır.
+    colTitle = findHeaderColumn(first,
+      ['hitap', 'hitap sekli', 'unvan', 'bey hanim', 'bey hanım', 'cinsiyet', 'title', 'salutation', 'gender'],
+      ['hitap', 'unvan', 'cinsiyet', 'salutation']);
   }
 
   const seenPhones = new Set();
@@ -2611,10 +2616,21 @@ function parseSpreadsheetRows(rawRows) {
       notes:     colNotes     >= 0 ? String(row[colNotes]     || '').trim() : '',
       reference: colReference >= 0 ? String(row[colReference] || '').trim() : '',
       leadSource: colLeadSource >= 0 ? String(row[colLeadSource] || '').trim() : '',
+      title:     colTitle     >= 0 ? normalizeTitle(row[colTitle]) : '',
     });
   }
 
   return { rows, skipped, phoneColumnFound };
+}
+
+// Hitap hücresini "Bey" / "Hanım" standardına indirger; tanınmayan değer boş kalır
+// (asistan o zaman sadece adı söyler). "E/K", "Erkek/Kadın", "Bay/Bayan", "Mr/Mrs" kabul edilir.
+function normalizeTitle(v) {
+  const s = normalizeHeader(v);
+  if (!s) return '';
+  if (['bey', 'bay', 'erkek', 'e', 'mr', 'male', 'm'].includes(s)) return 'Bey';
+  if (['hanim', 'bayan', 'kadin', 'k', 'mrs', 'ms', 'female', 'f'].includes(s)) return 'Hanım';
+  return '';
 }
 
 // YÜKLE = KAYDET. Dosya okunur okunmaz liste sunucuya gider ve 'draft' kampanya

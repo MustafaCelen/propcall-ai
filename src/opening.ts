@@ -51,6 +51,17 @@ export function applyNameRules(systemPrompt: string, scenario: Scenario): string
   return `${NAME_RULE_HEADER}\n${lines.join('\n')}\n\n${stripNameVariables(systemPrompt, { customer, agent })}`;
 }
 
+// Asistanın söyleyeceği müşteri adı: Hitap varsa "Ayşe Yılmaz Hanım", yoksa sadece ad.
+// Hitap yalnızca listede açıkça verilmişse eklenir — isimden cinsiyet tahmini YOK.
+// Kayıt/CRM tarafındaki name alanı değişmez; bu sadece {{customerName}} değişkenine gider.
+export function customerSpokenName(customer: { name: string; title?: string | null }): string {
+  const name = (customer.name || '').trim();
+  const title = (customer.title || '').trim();
+  if (!title) return name;
+  if (!name) return '';
+  return `${name} ${title}`;
+}
+
 // Vapi variableValues için: bayrak kapalıysa alan boş gider — prompt'ta gözden kaçan
 // bir {{customerName}} bile olsa model boş metin görür, isim okumaz.
 export function nameVariableValues(
