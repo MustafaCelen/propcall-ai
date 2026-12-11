@@ -76,7 +76,16 @@ import {
 } from './campaign';
 import { listVapiAccountsForAdmin, updateVapiAccount } from './vapiAccounts';
 import { getTodayDigest, listTasks, createTask, completeTask, snoozeTask, updateTask, deleteTask, istanbulAt, TaskScope, TaskKind } from './tasks';
-import { listCampaigns, getCampaign, deleteCampaignRecord } from './campaigns';
+import { listCampaigns, getCampaign, deleteCampaignRecord, RETRY_DEFAULTS, RETRY_LIMITS } from './campaigns';
+
+// Tekrar arama alanlarını tek yerden sıkıştırır (load/start/resume aynı kuralı kullanır).
+// undefined = "gönderilmedi": start/resume'da ayarı değiştirme; load'da varsayılanı al.
+function clampRetryField(
+  key: 'maxAttempts' | 'delayMinutes' | 'busyDelayMinutes' | 'dailyCap', v: unknown, fillDefault: boolean,
+): number | undefined {
+  if (v === undefined && !fillDefault) return undefined;
+  return clampCampaignNumber(v, RETRY_LIMITS[key].min, RETRY_LIMITS[key].max, RETRY_DEFAULTS[key]);
+}
 import { translateDialError, toClientError } from './campaignErrors';
 import {
   ensureBootstrapAdmin, backfillOwnerlessRows, getSettingsForUser, getAuthRecord,
@@ -2718,7 +2727,7 @@ function splitValidContacts(contacts: any[]): { valid: any[]; invalid: string[] 
 // şikayetlerinin kökü buydu.)
 app.post('/api/campaign/load', requireUserAuth, async (req: Request, res: Response) => {
   try {
-    const { contacts, maxConcurrent, scenarioId, name, retryMaxAttempts, retryDelayMinutes, replaceDraftId } = req.body;
+    const { contacts, maxConcurrent, scenarioId, name, retryMaxAttempts, retryDelayMinutes, retryBusyDelayMinutes, retryDailyCap, replaceDraftId } = req.body;
     if (!Array.isArray(contacts) || !contacts.length)
       return res.status(400).json({ success: false, error: 'Kişi listesi zorunlu' });
 
@@ -2740,8 +2749,11 @@ app.post('/api/campaign/load', requireUserAuth, async (req: Request, res: Respon
       req.userId!, valid,
       clampCampaignNumber(maxConcurrent, 1, 10, 1),
       scenarioId, undefined, undefined, undefined, name,
-      clampCampaignNumber(retryMaxAttempts, 1, 5, 2),
-      clampCampaignNumber(retryDelayMinutes, 1, 1440, 120),
+      clampRetryField('maxAttempts', retryMaxAttempts, true),
+      clampRetryField('delayMinutes', retryDelayMinutes, true),
+      undefined,
+      clampRetryField('busyDelayMinutes', retryBusyDelayMinutes, true),
+      clampRetryField('dailyCap', retryDailyCap, true),
     );
     // Snapshot'ı da dön: istemci normalize edilmiş numaraları ve kampanya durumunu
     // sunucudan alır, kendi kopyasını "gerçek" sanmaz.
@@ -2756,7 +2768,7 @@ app.post('/api/campaign/load', requireUserAuth, async (req: Request, res: Respon
 // /api/campaign/load ile çoktan sunucuda. Ad burada zorunlu (geçmişte tanımak için).
 app.post('/api/campaign/start', requireUserAuth, async (req: Request, res: Response) => {
   try {
-    const { campaignId, maxConcurrent, scenarioId, startFromIndex, callLimit, answeredLimit, name, retryMaxAttempts, retryDelayMinutes } = req.body;
+    const { campaignId, maxConcurrent, scenarioId, startFromIndex, callLimit, answeredLimit, name, retryMaxAttempts, retryDelayMinutes, retryBusyDelayMinutes, retryDailyCap } = req.body;
     if (typeof campaignId !== 'string' || !campaignId)
       return res.status(400).json({ success: false, error: 'campaignId zorunlu — önce listeyi yükleyin' });
     if (typeof name !== 'string' || !name.trim())
@@ -2769,8 +2781,10 @@ app.post('/api/campaign/start', requireUserAuth, async (req: Request, res: Respo
       startFromIndex:    startFromIndex    === undefined ? undefined : clampCampaignNumber(startFromIndex, 0, 100000, 0),
       callLimit:         callLimit         === undefined ? undefined : clampCampaignNumber(callLimit, 0, 100000, 0),
       answeredLimit:     answeredLimit     === undefined ? undefined : clampCampaignNumber(answeredLimit, 0, 100000, 0),
-      retryMaxAttempts:  retryMaxAttempts  === undefined ? undefined : clampCampaignNumber(retryMaxAttempts, 1, 5, 2),
-      retryDelayMinutes: retryDelayMinutes === undefined ? undefined : clampCampaignNumber(retryDelayMinutes, 1, 1440, 120),
+      retryMaxAttempts:  clampRetryField('maxAttempts', retryMaxAttempts, false),
+      retryDelayMinutes: clampRetryField('delayMinutes', retryDelayMinutes, false),
+      retryBusyDelayMinutes: clampRetryField('busyDelayMinutes', retryBusyDelayMinutes, false),
+      retryDailyCap: clampRetryField('dailyCap', retryDailyCap, false),
     });
     return res.json({ success: true, data: getCampaignState(req.userId!, campaignId) });
   } catch (err) { return res.status(400).json({ success: false, error: toClientError(err) }); }
@@ -2790,9 +2804,9 @@ app.delete('/api/calls/before-today', requireUserAuth, async (req: Request, res:
 
 app.post('/api/campaign/resume', requireUserAuth, async (req: Request, res: Response) => {
   try {
-    const { campaignId, startFromIndex, maxConcurrent, callLimit, answeredLimit, retryMaxAttempts, retryDelayMinutes } = req.body as {
+    const { campaignId, startFromIndex, maxConcurrent, callLimit, answeredLimit, retryMaxAttempts, retryDelayMinutes, retryBusyDelayMinutes, retryDailyCap } = req.body as {
       campaignId?: string; startFromIndex?: number; maxConcurrent?: number; callLimit?: number; answeredLimit?: number;
-      retryMaxAttempts?: number; retryDelayMinutes?: number;
+      retryMaxAttempts?: number; retryDelayMinutes?: number; retryBusyDelayMinutes?: number; retryDailyCap?: number;
     };
     // undefined olanlar "değiştirme" anlamına gelir, o yüzden sadece GELEN alanlar
     // sıkıştırılır — clamp'i koşulsuz uygulamak, gönderilmemiş bir alana varsayılan
@@ -2802,8 +2816,10 @@ app.post('/api/campaign/resume', requireUserAuth, async (req: Request, res: Resp
       maxConcurrent:    maxConcurrent    === undefined ? undefined : clampCampaignNumber(maxConcurrent, 1, 10, 1),
       callLimit:        callLimit        === undefined ? undefined : clampCampaignNumber(callLimit, 0, 100000, 0),
       answeredLimit:    answeredLimit    === undefined ? undefined : clampCampaignNumber(answeredLimit, 0, 100000, 0),
-      retryMaxAttempts: retryMaxAttempts === undefined ? undefined : clampCampaignNumber(retryMaxAttempts, 1, 5, 2),
-      retryDelayMinutes: retryDelayMinutes === undefined ? undefined : clampCampaignNumber(retryDelayMinutes, 1, 1440, 120),
+      retryMaxAttempts:  clampRetryField('maxAttempts', retryMaxAttempts, false),
+      retryDelayMinutes: clampRetryField('delayMinutes', retryDelayMinutes, false),
+      retryBusyDelayMinutes: clampRetryField('busyDelayMinutes', retryBusyDelayMinutes, false),
+      retryDailyCap: clampRetryField('dailyCap', retryDailyCap, false),
     };
     const hasOverrides = Object.values(overrides).some(v => v !== undefined);
     await campaignResume(req.userId!, campaignId, hasOverrides ? overrides : undefined);

@@ -1,0 +1,175 @@
+// Kampanya motoru — tekrar arama kuralları UÇTAN UCA, GERÇEK ARAMA YAPMADAN.
+//
+// Nerede çalışır: staging KONTEYNERİNİN içinde (bkz. run-on-staging.sh), /app/dist
+// derlenmiş motor + gerçek staging Postgres'i ile. Vapi katmanı bu süreçte sahteyle
+// değiştirilir (createVapiCall → sahte id), bu yüzden telefon hiç çalmaz; kampanya
+// kaydı ve sahte arama satırları test sonunda silinir.
+//
+// Doğrulananlar (sektör standardı, bkz. src/campaigns.ts RETRY_DEFAULTS):
+//   1. Cevapsız → retryDelayMinutes, meşgul → retryBusyDelayMinutes, geçici hat hatası
+//      → 15 dk sonra 'tekrar-planlandı'; görüşülen (completed) bir daha planlanmaz.
+//   2. Zamanı gelen tekrar yeniden çevrilir; attemptCount/attemptTimes artar.
+//   3. Günlük tavan: aynı gün tavana ulaşan OTOMATİK tekrar yarına ertelenir, çevrilmez.
+//   4. Toplam deneme tavanına ulaşan kişi nihai 'cevapsız' olur, bir daha planlanmaz.
+//   5. "Yeniden çalıştır": sayaç sıfırlanır (priorAttempts'a taşınır), günlük tavana
+//      bakılmadan hemen çevrilir ve kural yeniden işler (tekrar 'tekrar-planlandı').
+//   6. Sistem geneli 30 gün soğuması: başka danışmanın görüştüğü numara atlanır
+//      (skipKind 'duplicate', sebep "başka bir danışman"), öteki hesabın özeti sızmaz.
+'use strict';
+
+const DIST = process.env.PROPCALL_DIST || '/app/dist/';
+// Soğuma kontrolü staging'de UAT için kapatılmış olabilir — bu test onu da sürer.
+process.env.DISABLE_DUPLICATE_CALL_PROTECTION = '';
+
+const vapi  = require(DIST + 'vapi.js');
+const users = require(DIST + 'users.js');
+let dialCount = 0;
+const dialed = [];
+vapi.createVapiCall = async (_creds, customer) => {
+  dialCount++;
+  const id = `fake_${Date.now().toString(36)}_${dialCount}`;
+  dialed.push({ id, phone: customer.phone });
+  return { id, status: 'queued' };
+};
+vapi.getAssistantMaxDurationSeconds = async () => 119;
+vapi.endVapiCall = async () => {};
+users.resolveVapiCreds = async () => ({ apiKey: 'fake', assistantId: 'fake', phoneNumberId: 'fake' });
+
+const pool     = require(DIST + 'db.js').default;
+const campaign = require(DIST + 'campaign.js');
+const campaigns = require(DIST + 'campaigns.js');
+const hooks    = campaign.__engineTestHooks;
+
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+let failures = 0;
+function check(cond, msg) {
+  if (cond) { console.log('  ✓ ' + msg); return; }
+  failures++; console.log('  ✗ ' + msg);
+}
+function minutesFromNow(iso) { return (new Date(iso).getTime() - Date.now()) / 60000; }
+function near(iso, minutes, tol = 3) { const d = minutesFromNow(iso); return Math.abs(d - minutes) <= tol; }
+async function settle() { for (let i = 0; i < 20; i++) { await sleep(150); const e = CUR(); if (!e || !e.filling) break; } await sleep(200); }
+let campId = null;
+const CUR = () => hooks.engines.get(campId);
+const byPhone = p => CUR().contacts.find(c => c.phone === p);
+const dialedFor = p => dialed.filter(d => d.phone === p);
+const lastCallId = p => { const d = dialedFor(p); return d[d.length - 1] && d[d.length - 1].id; };
+async function ended(p, status, reason, duration = 0) { await campaign.onCampaignCallEnded(lastCallId(p), status, duration, reason); }
+function forceDue(p) { const c = byPhone(p); c.nextRetryAt = new Date(Date.now() - 60000).toISOString(); }
+
+const P = { noAns: '+905000000101', busy: '+905000000102', sip: '+905000000103', cool: '+905000000104', ok: '+905000000105' };
+
+(async () => {
+  const uat = await users.getUserByEmail(process.env.ENGINE_TEST_EMAIL || 'uat@propcall.local');
+  if (!uat) throw new Error('test kullanıcısı yok');
+  const other = (await pool.query(`SELECT id FROM users WHERE id <> $1 ORDER BY created_at LIMIT 1`, [uat.id])).rows[0];
+  if (!other) throw new Error('soğuma testi için ikinci kullanıcı yok');
+
+  // Temizlik (önceki yarım kalan koşu)
+  await pool.query(`DELETE FROM calls WHERE vapi_call_id LIKE 'fake_%'`);
+
+  // 6 — soğuma: başka danışman 5 gün önce P.cool ile GÖRÜŞMÜŞ
+  await pool.query(
+    `INSERT INTO calls (vapi_call_id, data, start_time, status, user_id, is_practice)
+     VALUES ('fake_cool_seed', $1, NOW() - INTERVAL '5 days', 'completed', $2, false)`,
+    [JSON.stringify({ customerPhone: P.cool, customerName: 'Soğuma Seed', summary: { ozet: 'GİZLİ ÖZET', randevu_alindi: false } }), other.id],
+  );
+
+  console.log('\n[1] Kampanya yükle + başlat (sahte Vapi)');
+  campId = await campaign.campaignLoad(
+    uat.id,
+    Object.entries(P).map(([k, phone]) => ({ name: 'Motor Test ' + k, phone, region: '', notes: '', reference: '' })),
+    5, undefined, 0, 0, 0, 'ENGINE TEST ' + Date.now(), 3, 120, undefined, 30, 2,
+  );
+  const entry = CUR();
+  check(entry.retryMaxAttempts === 3 && entry.retryDelayMinutes === 120 && entry.retryBusyDelayMinutes === 30 && entry.retryDailyCap === 2, 'ayarlar motora geldi (3 / 120 / 30 / günde 2)');
+  await campaign.campaignStart(uat.id, campId);
+  await settle();
+  if (CUR().paused) console.log('  ! kampanya duraklamış: ' + CUR().pauseReason);
+  check(['noAns', 'busy', 'sip', 'ok'].every(k => byPhone(P[k]).status === 'arıyor'), '4 kişi çevrildi (arıyor)');
+  check(byPhone(P.noAns).attemptCount === 1 && byPhone(P.noAns).attemptTimes.length === 1, 'attemptCount=1, attemptTimes=1');
+  const cool = byPhone(P.cool);
+  check(cool.status === 'başarısız' && cool.skipKind === 'duplicate', 'soğuma: başka danışmanın görüştüğü numara atlandı (skipKind duplicate)');
+  check(/başka bir danışman/.test(cool.skipReason || '') && /30 gün/.test(cool.skipReason || ''), 'soğuma sebebi: "başka bir danışman … 30 gün"');
+  check(!cool.result, 'soğuma: öteki hesabın görüşme özeti sızmadı');
+  check(dialedFor(P.cool).length === 0, 'soğuma: numara hiç çevrilmedi');
+
+  console.log('\n[2] Sonuçlar → sonuca göre bekleme');
+  await ended(P.noAns, 'no-answer', 'customer-did-not-answer');
+  await ended(P.busy,  'busy',      'customer-busy');
+  await ended(P.sip,   'failed',    'call.in-progress.error-sip-telephony-provider-failed-to-connect-call');
+  await ended(P.ok,    'completed', 'customer-ended-call', 47);
+  await settle();
+  check(byPhone(P.noAns).status === 'tekrar-planlandı' && byPhone(P.noAns).lastOutcome === 'cevapsız' && near(byPhone(P.noAns).nextRetryAt, 120), 'cevapsız → 120 dk sonra tekrar');
+  check(byPhone(P.busy).status === 'tekrar-planlandı' && byPhone(P.busy).lastOutcome === 'meşgul' && near(byPhone(P.busy).nextRetryAt, 30), 'meşgul → 30 dk sonra tekrar');
+  check(byPhone(P.sip).status === 'tekrar-planlandı' && byPhone(P.sip).lastOutcome === 'başarısız' && near(byPhone(P.sip).nextRetryAt, 15), 'geçici hat hatası → 15 dk sonra tekrar');
+  check(byPhone(P.ok).status === 'tamamlandı' && !byPhone(P.ok).nextRetryAt, 'görüşülen kişi tekrar planlanmadı');
+  check(CUR().running, 'kampanya tekrarlar beklerken açık kalır');
+
+  console.log('\n[3] Zamanı gelen tekrarlar çevrilir');
+  ['noAns', 'busy', 'sip'].forEach(k => forceDue(P[k]));
+  const before = dialCount;
+  await hooks.fillQueue(CUR()); await settle();
+  check(dialCount === before + 3, '3 tekrar çevrildi');
+  check(byPhone(P.noAns).attemptCount === 2 && byPhone(P.noAns).attemptTimes.length === 2, 'attemptCount=2');
+  await ended(P.noAns, 'no-answer', 'customer-did-not-answer');
+  await ended(P.busy,  'no-answer', 'customer-did-not-answer');
+  await ended(P.sip,   'busy',      'customer-busy');
+  await settle();
+  check(['noAns', 'busy', 'sip'].every(k => byPhone(P[k]).status === 'tekrar-planlandı'), '2. deneme sonrası yine planlandı (2 < 3)');
+  check(near(byPhone(P.sip).nextRetryAt, 30), 'bekleme SON sonuca göre: meşgul → 30 dk');
+
+  console.log('\n[4] Günlük tavan (günde 2): 3. deneme bugün yapılmaz, yarına ertelenir');
+  ['noAns', 'busy', 'sip'].forEach(k => forceDue(P[k]));
+  const before2 = dialCount;
+  await hooks.fillQueue(CUR()); await settle();
+  check(dialCount === before2, 'tavana takıldı — kimse çevrilmedi');
+  const c1 = byPhone(P.noAns);
+  check(c1.status === 'tekrar-planlandı' && minutesFromNow(c1.nextRetryAt) > 0 && /T21:00:00\.000Z$/.test(c1.nextRetryAt), 'tekrar İstanbul gece 00:00\'a (21:00Z) ertelendi');
+  check(CUR().running && CUR().status === 'running', 'kampanya bitmedi, bekliyor');
+
+  console.log('\n[5] Tavan 3 → 3. deneme çevrilir, sonra nihai cevapsız (toplam 3 doldu)');
+  CUR().retryDailyCap = 3;
+  ['noAns', 'busy', 'sip'].forEach(k => forceDue(P[k]));
+  const before3 = dialCount;
+  await hooks.fillQueue(CUR()); await settle();
+  check(dialCount === before3 + 3, '3. denemeler çevrildi');
+  await ended(P.noAns, 'no-answer', 'customer-did-not-answer');
+  await ended(P.busy,  'busy',      'customer-busy');
+  await ended(P.sip,   'no-answer', 'customer-did-not-answer');
+  await settle();
+  check(byPhone(P.noAns).status === 'cevapsız' && byPhone(P.busy).status === 'meşgul' && byPhone(P.sip).status === 'cevapsız', 'nihai durumlar: cevapsız / meşgul / cevapsız');
+  check(byPhone(P.noAns).attemptCount === 3 && !byPhone(P.noAns).nextRetryAt, 'attemptCount=3, yeni plan yok');
+  check(CUR().status === 'completed' && !CUR().running, 'kampanya tamamlandı');
+
+  console.log('\n[6] Yeniden çalıştır (ulaşılamayanlar): sayaç sıfırlanır, hemen çevrilir, kural yeniden işler');
+  const { requeued } = await campaign.campaignRerun(uat.id, campId, 'unreachable');
+  await settle();
+  check(requeued === 3, '3 kişi kuyruğa alındı');
+  const r = byPhone(P.noAns);
+  check(r.priorAttempts === 3 && r.attemptCount === 1 && r.attemptTimes.length === 4, 'priorAttempts=3, bu tur attemptCount=1, toplam 4 çevirme');
+  check(r.status === 'arıyor', 'günlük tavana rağmen (bugün 3 çevirme) elle yeniden çalıştırma hemen aradı');
+  check(byPhone(P.ok).status === 'tamamlandı' && dialedFor(P.ok).length === 1, 'görüşülen kişi yeniden çalıştırmada aranmadı');
+  check(byPhone(P.cool).status === 'başarısız' && dialedFor(P.cool).length === 0, 'soğumadaki numara yeniden çalıştırmada da aranmadı');
+  await ended(P.noAns, 'no-answer', 'customer-did-not-answer');
+  await settle();
+  check(byPhone(P.noAns).status === 'tekrar-planlandı' && near(byPhone(P.noAns).nextRetryAt, 120), 'yeni turda cevapsız → yine 120 dk sonra planlandı (kural yeniden işledi)');
+
+  console.log('\n[7] Temizlik');
+  await campaign.campaignStop(uat.id, campId).catch(() => {});
+  hooks.engines.delete(campId);
+  await pool.query(`DELETE FROM campaigns WHERE id = $1 AND user_id = $2`, [campId, uat.id]);
+  await pool.query(`DELETE FROM calls WHERE vapi_call_id LIKE 'fake_%'`);
+  const left = (await pool.query(`SELECT COUNT(*)::int n FROM calls WHERE vapi_call_id LIKE 'fake_%'`)).rows[0].n;
+  check(left === 0, 'sahte arama satırları silindi');
+
+  console.log(`\n${failures === 0 ? 'ENGINE_TEST_OK' : 'ENGINE_TEST_FAILED (' + failures + ')'} — toplam sahte çevirme: ${dialCount}`);
+  process.exit(failures ? 1 : 0);
+})().catch(async err => {
+  console.error('ENGINE_TEST_ERROR', err);
+  try {
+    if (campId) { hooks.engines.delete(campId); await pool.query(`DELETE FROM campaigns WHERE id = $1`, [campId]); }
+    await pool.query(`DELETE FROM calls WHERE vapi_call_id LIKE 'fake_%'`);
+  } catch {}
+  process.exit(2);
+});

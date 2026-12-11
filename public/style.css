@@ -599,6 +599,7 @@ audio{width:100%;height:32px;margin-top:4px;filter:invert(.85) hue-rotate(180deg
 .camp-reattempt{grid-column:span 2}
 .camp-reattempt .camp-help{max-width:none}
 .camp-reattempt-row{display:flex;flex-wrap:wrap;align-items:center;gap:6px;text-transform:none;letter-spacing:0;font-weight:500;font-size:12px;color:var(--tx)}
+.camp-reattempt-row+.camp-reattempt-row{margin-top:6px}
 .camp-reattempt-row select{width:auto;padding:4px 6px}
 
 /* ── TRANSCRIPT FULL VIEW ── */

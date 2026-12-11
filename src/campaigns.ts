@@ -14,7 +14,26 @@ import { CallSummary } from './types';
 // 'call-limit'     — kampanyanın "toplam kaç arama" limiti doldu
 // 'answered-limit' — kampanyanın "kaç görüşme" hedefi doldu
 // 'stopped'        — danışman kampanyayı durdurdu, sıra bu kişiye gelmedi
-export type SkipKind = 'dnc' | 'duplicate' | 'call-limit' | 'answered-limit' | 'stopped' | 'invalid-phone';
+// Tekrar arama kuralı varsayılanları ve sınırları — sektör standardı (Convoso/Genesys/
+// Ozonetel önerileri, 2026-12-11 Mustafa kararı): toplam 3 deneme, cevapsız → 2 saat,
+// meşgul → 30 dk, geçici hat hatası → 15 dk, aynı kişiye günde en fazla 2 otomatik
+// tekrar; denemeler arası en az 15 dk. Tek kaynak: server.ts clamp'leri, campaigns.ts
+// DB varsayılanları ve campaign.ts motoru buradan okur.
+export const RETRY_DEFAULTS = {
+  maxAttempts: 3,
+  delayMinutes: 120,
+  busyDelayMinutes: 30,
+  transientDelayMinutes: 15,
+  dailyCap: 2,
+} as const;
+export const RETRY_LIMITS = {
+  maxAttempts: { min: 1, max: 5 },
+  delayMinutes: { min: 15, max: 1440 },
+  busyDelayMinutes: { min: 15, max: 1440 },
+  dailyCap: { min: 1, max: 3 },
+} as const;
+
+export type SkipKind ='dnc' | 'duplicate' | 'call-limit' | 'answered-limit' | 'stopped' | 'invalid-phone';
 
 // Hangi atlama türü kuyruğa geri alınabilir? Sayısal limitler ve durdurma geri
 // alınabilir (danışman limiti yükseltir ya da kampanyayı sürdürür); ret listesi ve
@@ -70,6 +89,9 @@ export interface CampaignContact {
   // yeniden işlesin; önceki turların aramaları burada toplanır (UI "N kez denendi"
   // için attemptCount + priorAttempts gösterir).
   priorAttempts?: number;
+  // Her çevirmenin ISO zamanı (tüm turlar). Günlük deneme tavanı (retryDailyCap)
+  // buradan sayılır — DB sorgusu gerekmez; "Yeniden çalıştır" bunu SİLMEZ.
+  attemptTimes?: string[];
   nextRetryAt?: string | null; // ISO — 'tekrar-planlandı' durumundayken bu zamandan sonra tekrar aranabilir
   // 'tekrar-planlandı' durumu asıl sonucu (cevapsız mı, meşgul mü) ezer; danışmana
   // "Cevapsız — 14:30'da tekrar aranacak" diyebilmek için son sonuç burada saklanır.
@@ -116,7 +138,9 @@ export interface CampaignRecord {
   callLimit: number;
   answeredLimit: number;
   retryMaxAttempts: number;
-  retryDelayMinutes: number;
+  retryDelayMinutes: number;     // cevapsız (ve telesekreter) sonrası bekleme
+  retryBusyDelayMinutes: number; // meşgul/reddedildi sonrası bekleme — sektörde daha kısa (30 dk)
+  retryDailyCap: number;         // aynı kişiye bir günde en fazla kaç OTOMATİK tekrar denemesi
   smartPlanId?: string;
   contacts: CampaignContact[];
   createdAt: string;
@@ -161,8 +185,10 @@ function rowToRecord(r: any): CampaignRecord {
     startFromIndex: r.start_from_index,
     callLimit: r.call_limit,
     answeredLimit: r.answered_limit,
-    retryMaxAttempts: r.retry_max_attempts ?? 2,
-    retryDelayMinutes: r.retry_delay_minutes ?? 120,
+    retryMaxAttempts: r.retry_max_attempts ?? RETRY_DEFAULTS.maxAttempts,
+    retryDelayMinutes: r.retry_delay_minutes ?? RETRY_DEFAULTS.delayMinutes,
+    retryBusyDelayMinutes: r.retry_busy_delay_minutes ?? RETRY_DEFAULTS.busyDelayMinutes,
+    retryDailyCap: r.retry_daily_cap ?? RETRY_DEFAULTS.dailyCap,
     smartPlanId: r.smart_plan_id || undefined,
     contacts: r.contacts || [],
     createdAt: r.created_at?.toISOString?.() ?? r.created_at,
@@ -182,6 +208,8 @@ export async function createCampaign(userId: string, params: {
   answeredLimit: number;
   retryMaxAttempts?: number;
   retryDelayMinutes?: number;
+  retryBusyDelayMinutes?: number;
+  retryDailyCap?: number;
   smartPlanId?: string;
   contacts: Array<Omit<CampaignContact, 'status' | 'vapiCallId' | 'result'>>;
 }): Promise<CampaignRecord> {
@@ -193,13 +221,17 @@ export async function createCampaign(userId: string, params: {
   const { rows } = await pool.query(
     `INSERT INTO campaigns
        (id, name, scenario_id, scenario_name, status, max_concurrent,
-        start_from_index, call_limit, answered_limit, retry_max_attempts, retry_delay_minutes, smart_plan_id, contacts, user_id)
-     VALUES ($1,$2,$3,$4,'draft',$5,$6,$7,$8,$9,$10,$11,$12,$13)
+        start_from_index, call_limit, answered_limit, retry_max_attempts, retry_delay_minutes,
+        retry_busy_delay_minutes, retry_daily_cap, smart_plan_id, contacts, user_id)
+     VALUES ($1,$2,$3,$4,'draft',$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)
      RETURNING *`,
     [
       id, params.name.trim() || 'İsimsiz Kampanya', params.scenarioId || null, params.scenarioName || null,
       params.maxConcurrent, params.startFromIndex, params.callLimit, params.answeredLimit,
-      Math.max(1, params.retryMaxAttempts || 2), Math.max(1, params.retryDelayMinutes || 120),
+      Math.max(1, params.retryMaxAttempts || RETRY_DEFAULTS.maxAttempts),
+      Math.max(1, params.retryDelayMinutes || RETRY_DEFAULTS.delayMinutes),
+      Math.max(1, params.retryBusyDelayMinutes || RETRY_DEFAULTS.busyDelayMinutes),
+      Math.max(1, params.retryDailyCap || RETRY_DEFAULTS.dailyCap),
       params.smartPlanId || null, JSON.stringify(contacts), userId,
     ],
   );
@@ -268,6 +300,7 @@ export async function updateCampaignSettings(
   patch: {
     startFromIndex?: number; maxConcurrent?: number; callLimit?: number; answeredLimit?: number;
     retryMaxAttempts?: number; retryDelayMinutes?: number;
+    retryBusyDelayMinutes?: number; retryDailyCap?: number;
     // Ad ve senaryo yükleme anında henüz bilinmez (danışman önce Excel'i atar, sonra
     // formu doldurur) — "Başlat"ta draft'ın üstüne yazılır.
     name?: string; scenarioId?: string | null; scenarioName?: string | null;
@@ -289,6 +322,8 @@ export async function updateCampaignSettings(
   add('answered_limit', patch.answeredLimit);
   add('retry_max_attempts', patch.retryMaxAttempts);
   add('retry_delay_minutes', patch.retryDelayMinutes);
+  add('retry_busy_delay_minutes', patch.retryBusyDelayMinutes);
+  add('retry_daily_cap', patch.retryDailyCap);
   if (sets.length === 1) return; // hiçbir alan verilmemiş
   await pool.query(`UPDATE campaigns SET ${sets.join(', ')} WHERE id = $1 AND user_id = $2`, vals);
 }

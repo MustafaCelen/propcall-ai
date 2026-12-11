@@ -500,22 +500,41 @@
                  campaignRetryDelay = dakika. -->
             <div class="concurrency-group camp-reattempt" title="Cevapsız, meşgul veya geçici hat hatası alanlar aynı kampanya içinde otomatik olarak tekrar aranır; önceki sonuçlar korunur">
               <label>Ulaşılamayanı Tekrar Arama</label>
+              <!-- Sektör standardı (Convoso/Genesys/Ozonetel): sonuca göre bekleme — meşgul kısa,
+                   cevapsız uzun; toplam deneme tavanı; aynı kişiye günde en fazla N deneme. -->
               <div class="camp-reattempt-row">
-                <span>Cevapsız / meşgul çıkanı</span>
+                <span>Her kişi toplam</span>
                 <select id="campaignRetryAttempts">
-                  <option value="1">tekrar arama</option>
-                  <option value="2" selected>1 kez daha ara</option>
-                  <option value="3">2 kez daha ara</option>
-                  <option value="4">3 kez daha ara</option>
-                  <option value="5">4 kez daha ara</option>
+                  <option value="1">1 kez (tekrar arama yok)</option>
+                  <option value="2">2 kez</option>
+                  <option value="3" selected>3 kez</option>
+                  <option value="4">4 kez</option>
+                  <option value="5">5 kez</option>
                 </select>
+                <span>denenir · günde en fazla</span>
+                <select id="campaignRetryDailyCap">
+                  <option value="1">1</option>
+                  <option value="2" selected>2</option>
+                  <option value="3">3</option>
+                </select>
+              </div>
+              <div class="camp-reattempt-row">
+                <span>Cevapsız çıkanı</span>
                 <select id="campaignRetryDelay">
-                  <option value="30">30 dk arayla</option>
-                  <option value="60">1 saat arayla</option>
-                  <option value="120" selected>2 saat arayla</option>
-                  <option value="240">4 saat arayla</option>
-                  <option value="1440">1 gün arayla</option>
+                  <option value="30">30 dk sonra</option>
+                  <option value="60">1 saat sonra</option>
+                  <option value="120" selected>2 saat sonra</option>
+                  <option value="240">4 saat sonra</option>
+                  <option value="1440">1 gün sonra</option>
                 </select>
+                <span>· meşgul çıkanı</span>
+                <select id="campaignRetryBusyDelay">
+                  <option value="15">15 dk sonra</option>
+                  <option value="30" selected>30 dk sonra</option>
+                  <option value="60">1 saat sonra</option>
+                  <option value="120">2 saat sonra</option>
+                </select>
+                <span>tekrar ara</span>
               </div>
               <!-- Kuralın tam cümlesi JS'te seçime göre yazılır (bkz. syncRetryRule, app.js) —
                    danışman "1 kez daha / 2 saat" seçiminin pratikte ne demek olduğunu okur. -->

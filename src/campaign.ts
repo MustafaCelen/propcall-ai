@@ -31,6 +31,7 @@ import {
   CampaignContact, CampaignRecord, CampaignStatus, SkipKind, PauseReason,
   createCampaign, getAllActiveCampaigns, getCampaign, isSkipResumable, isLimitSkip,
   saveCampaignContacts, setCampaignStatus, updateCampaignSettings, deleteCampaignRecord,
+  RETRY_DEFAULTS,
 } from './campaigns';
 
 export type { PauseReason } from './campaigns';
@@ -65,6 +66,8 @@ interface CampaignEngineEntry {
   answeredLimit: number;
   retryMaxAttempts: number;
   retryDelayMinutes: number;
+  retryBusyDelayMinutes: number;
+  retryDailyCap: number;
   updatedAt: number; // motor aktivitesinin son zamanı (bilgi amaçlı; odak seçiminde KULLANILMAZ)
   // "Danışmanın baktığı kampanya" fallback'i BUNA dayanır: kampanyanın DB'deki
   // oluşturulma zamanı — asla değişmez.
@@ -116,6 +119,8 @@ export interface CampaignSnapshot {
   answeredLimit?: number;
   retryMaxAttempts?: number;
   retryDelayMinutes?: number;
+  retryBusyDelayMinutes?: number;
+  retryDailyCap?: number;
   autoHeld?: 'calling-hours' | 'concurrency-limit';
   // Kampanya sayısal bir limite takılıp durduysa hangisine — frontend bunu görünce
   // "limitiniz doldu, N kişi bekliyor, limiti artırıp devam edin" banner'ını açar.
@@ -269,8 +274,10 @@ async function recordToEntry(rec: CampaignRecord): Promise<CampaignEngineEntry> 
     startFromIndex: rec.startFromIndex || 0,
     callLimit: rec.callLimit || 0,
     answeredLimit: rec.answeredLimit || 0,
-    retryMaxAttempts: rec.retryMaxAttempts || 2,
-    retryDelayMinutes: rec.retryDelayMinutes || 120,
+    retryMaxAttempts: rec.retryMaxAttempts || RETRY_DEFAULTS.maxAttempts,
+    retryDelayMinutes: rec.retryDelayMinutes || RETRY_DEFAULTS.delayMinutes,
+    retryBusyDelayMinutes: rec.retryBusyDelayMinutes || RETRY_DEFAULTS.busyDelayMinutes,
+    retryDailyCap: rec.retryDailyCap || RETRY_DEFAULTS.dailyCap,
     updatedAt: Date.now(),
     // DB'deki gerçek oluşturulma zamanı — restart'ta Date.now() yazmak tüm
     // kampanyalara aynı damgayı verip odak sıralamasını rastgeleleştiriyordu.
@@ -299,6 +306,7 @@ function toSnapshot(e: CampaignEngineEntry | null): CampaignSnapshot {
     scenarioId: e.scenarioId, startFromIndex: e.startFromIndex,
     callLimit: e.callLimit, answeredLimit: e.answeredLimit,
     retryMaxAttempts: e.retryMaxAttempts, retryDelayMinutes: e.retryDelayMinutes,
+    retryBusyDelayMinutes: e.retryBusyDelayMinutes, retryDailyCap: e.retryDailyCap,
     autoHeld: e.autoHeld,
     limitReached: e.limitReached,
     pauseReason: e.paused ? e.pauseReason : undefined,
@@ -436,6 +444,8 @@ export async function campaignLoad(
   retryMaxAttempts?: number,
   retryDelayMinutes?: number,
   smartPlanId?: string,
+  retryBusyDelayMinutes?: number,
+  retryDailyCap?: number,
 ): Promise<string> {
   // Numaraları burada normalize et ve çevrilemeyecek olanları ele. Rota katmanı
   // (server.ts) bunu zaten yapıyor ama Akıllı Plan (smartPlans.ts) campaignLoad'ı
@@ -462,6 +472,8 @@ export async function campaignLoad(
     answeredLimit: answeredLimit || 0,
     retryMaxAttempts,
     retryDelayMinutes,
+    retryBusyDelayMinutes,
+    retryDailyCap,
     smartPlanId,
     contacts: normalizedContacts,
   });
@@ -526,6 +538,8 @@ export async function campaignStart(
     if (settings.answeredLimit  !== undefined) entry.answeredLimit  = settings.answeredLimit;
     if (settings.retryMaxAttempts  !== undefined) entry.retryMaxAttempts  = settings.retryMaxAttempts;
     if (settings.retryDelayMinutes !== undefined) entry.retryDelayMinutes = settings.retryDelayMinutes;
+    if (settings.retryBusyDelayMinutes !== undefined) entry.retryBusyDelayMinutes = settings.retryBusyDelayMinutes;
+    if (settings.retryDailyCap !== undefined) entry.retryDailyCap = settings.retryDailyCap;
     await updateCampaignSettings(userId, entry.id, {
       ...settings,
       scenarioId:   settings.scenarioId === undefined ? undefined : (settings.scenarioId || null),
@@ -562,6 +576,8 @@ export interface CampaignResumeOverrides {
   answeredLimit?: number;
   retryMaxAttempts?: number;
   retryDelayMinutes?: number;
+  retryBusyDelayMinutes?: number;
+  retryDailyCap?: number;
 }
 
 // "Atlandı" işaretli kişileri kuyruğa geri alır — hangi atlama türünün geri
@@ -626,6 +642,8 @@ export async function campaignResume(
     if (overrides.answeredLimit  !== undefined) entry.answeredLimit  = overrides.answeredLimit;
     if (overrides.retryMaxAttempts  !== undefined) entry.retryMaxAttempts  = overrides.retryMaxAttempts;
     if (overrides.retryDelayMinutes !== undefined) entry.retryDelayMinutes = overrides.retryDelayMinutes;
+    if (overrides.retryBusyDelayMinutes !== undefined) entry.retryBusyDelayMinutes = overrides.retryBusyDelayMinutes;
+    if (overrides.retryDailyCap !== undefined) entry.retryDailyCap = overrides.retryDailyCap;
     await updateCampaignSettings(userId, entry.id, overrides);
 
     // Limit YÜKSELTİLDİYSE (veya kaldırıldıysa, 0=sınırsız) daha önce TAM O LİMİTE
@@ -902,6 +920,32 @@ export async function campaignClear(userId: string, campaignId?: string): Promis
 // tekrar denemek, kalıcı olarak bozuk numaraları sonsuza dek yeniden arayıp durur.
 const TRANSIENT_FAILURE_PATTERN = /sip.*(failed-to-connect|timeout)|providerfault|outbound-sip-\d{3}/i;
 
+export function retryDelayForOutcome(
+  entry: Pick<CampaignEngineEntry, 'retryDelayMinutes' | 'retryBusyDelayMinutes'>,
+  status: CampaignContact['status'], isTransientFailure: boolean,
+): number {
+  if (isTransientFailure) return Math.min(RETRY_DEFAULTS.transientDelayMinutes, entry.retryBusyDelayMinutes || RETRY_DEFAULTS.busyDelayMinutes);
+  if (status === 'meşgul')  return entry.retryBusyDelayMinutes || RETRY_DEFAULTS.busyDelayMinutes;
+  return entry.retryDelayMinutes || RETRY_DEFAULTS.delayMinutes;
+}
+
+// Günlük otomatik tekrar tavanı: bu kişi İstanbul takvim gününde kaç kez çevrildi?
+// (ilk deneme dahil; "günde en fazla 2" = ilk + 1 tekrar bugün, kalanı yarına).
+export function attemptsTodayIstanbul(c: Pick<CampaignContact, 'attemptTimes'>, now = new Date()): number {
+  const fmt = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Istanbul', year: 'numeric', month: '2-digit', day: '2-digit' });
+  const today = fmt.format(now);
+  return (c.attemptTimes || []).filter(t => fmt.format(new Date(t)) === today).length;
+}
+
+// Bir sonraki İstanbul günü 00:00 (UTC ISO) — günlük tavana takılan tekrar o güne
+// ertelenir; arama saatleri kapısı (fillQueue) zaten sabah ilk uygun saate çeker.
+export function nextIstanbulMidnightIso(now = new Date()): string {
+  const ymd = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Istanbul', year: 'numeric', month: '2-digit', day: '2-digit' }).format(now);
+  const d = new Date(`${ymd}T00:00:00+03:00`);
+  d.setUTCDate(d.getUTCDate() + 1);
+  return d.toISOString();
+}
+
 // Bir aramanın SONUCUNU kişiye uygular: durum önceliği, süre, ElevenLabs kredi
 // sinyali, hata metni ve otomatik yeniden arama planı. Hem webhook yolu
 // (onCampaignCallEnded) hem tick uzlaştırması (tickOne → readCall) BURADAN geçer —
@@ -961,8 +1005,11 @@ function applyOutcome(
     entry.retryMaxAttempts > 1 &&
     (c.attemptCount ?? 1) < entry.retryMaxAttempts
   ) {
-    const retryAt = new Date(Date.now() + entry.retryDelayMinutes * 60_000).toISOString();
-    console.log(`[Campaign] "${c.name}" ${c.status}${isTransientFailure ? ' (geçici hata: ' + endedReason + ')' : ''} — ${entry.retryDelayMinutes} dk sonra tekrar denenecek (deneme ${c.attemptCount ?? 1}/${entry.retryMaxAttempts})`);
+    // Bekleme sonuca göre (sektör standardı): meşgul/reddedildi kısa (hat az sonra
+    // boşalır), cevapsız uzun (kişi o an uygun değil), geçici hat hatası en kısa.
+    const delayMin = retryDelayForOutcome(entry, c.status, isTransientFailure);
+    const retryAt = new Date(Date.now() + delayMin * 60_000).toISOString();
+    console.log(`[Campaign] "${c.name}" ${c.status}${isTransientFailure ? ' (geçici hata: ' + endedReason + ')' : ''} — ${delayMin} dk sonra tekrar denenecek (deneme ${c.attemptCount ?? 1}/${entry.retryMaxAttempts})`);
     c.lastOutcome = c.status as 'cevapsız' | 'meşgul' | 'başarısız';
     c.status = 'tekrar-planlandı';
     c.failureReason = isTransientFailure
@@ -1495,6 +1542,19 @@ async function fillQueueInner(entry: CampaignEngineEntry): Promise<void> {
     const retryDue = c.status === 'tekrar-planlandı' && !!c.nextRetryAt && new Date(c.nextRetryAt) <= new Date();
     if (c.status !== 'bekliyor' && !retryDue) continue;
 
+    // Günlük tavan yalnızca OTOMATİK tekrarlara uygulanır — danışmanın bilinçli
+    // "Yeniden çalıştır"ı (status 'bekliyor') bugün hemen aranır. Tavana takılan
+    // tekrar yarına ertelenir; kişi 'tekrar-planlandı'da kalır, kampanya bitmez.
+    if (retryDue && attemptsTodayIstanbul(c) >= (entry.retryDailyCap || RETRY_DEFAULTS.dailyCap)) {
+      const ertele = nextIstanbulMidnightIso();
+      if (c.nextRetryAt !== ertele) {
+        c.nextRetryAt = ertele;
+        reconciledAny = true;
+        console.log(`[Campaign] "${c.name}" günlük ${entry.retryDailyCap} deneme tavanına ulaştı — tekrar yarına ertelendi.`);
+      }
+      continue;
+    }
+
     // Global ret listesi (bkz. src/dncList.ts) — bu numara HERHANGİ bir danışmana
     // "bir daha aramayın" dediyse, kampanya bunu sessizce atlamak yerine "başarısız"
     // yakıp NEDENİNİ göstermeli — aksi halde danışman "neden bu kişi hiç aranmadı"
@@ -1582,6 +1642,7 @@ async function callContact(entry: CampaignEngineEntry, idx: number): Promise<voi
   c.status     = 'arıyor';
   c.callStartTs = Date.now();
   c.attemptCount = (c.attemptCount ?? 0) + 1;
+  c.attemptTimes = [...(c.attemptTimes || []).slice(-19), new Date().toISOString()];
   c.nextRetryAt  = null;
   // Önceki denemeden kalan hata/atlama notları bu yeni denemeye ait değil —
   // temizlenmezse danışman devam eden bir aramanın üzerinde eski hatayı görür.
@@ -1678,6 +1739,16 @@ async function callContact(entry: CampaignEngineEntry, idx: number): Promise<voi
     if (entry.running && !entry.paused) void fillQueue(entry).catch(e => console.error('[Campaign] fillQueue hatası', e));
   }
 }
+
+// YALNIZCA motor testleri için (tests/engine/*): iç durum ve özel fonksiyonlara
+// erişim. Üretim kodu bunu kullanmaz. Sahte Vapi ile gerçek arama yapılmadan
+// tekrar arama / günlük tavan / yeniden çalıştır / soğuma akışları uçtan uca sürülür.
+export const __engineTestHooks = {
+  engines,
+  fillQueue: (entry: CampaignEngineEntry) => fillQueue(entry),
+  applyOutcome: (entry: CampaignEngineEntry, idx: number, status: string, duration?: number, endedReason?: string) =>
+    applyOutcome(entry, idx, status, duration, endedReason),
+};
 
 // Tüm aktif kampanyaları PARALEL işler — bkz. dosya başındaki not.
 // Duraklatılmış (ya da yeni durdurulmuş) kampanyaların devam eden aramaları da

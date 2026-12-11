@@ -2423,8 +2423,8 @@ function initCampaign() {
   $('campaignConcurrency').addEventListener('change', function() {
     campaign.maxConcurrent = parseInt(this.value, 10);
   });
-  $('campaignRetryAttempts').addEventListener('change', syncRetryRule);
-  $('campaignRetryDelay').addEventListener('change', syncRetryRule);
+  ['campaignRetryAttempts', 'campaignRetryDelay', 'campaignRetryBusyDelay', 'campaignRetryDailyCap']
+    .forEach(id => { if ($(id)) $(id).addEventListener('change', syncRetryRule); });
   syncRetryRule();
   loadCampaignState();
 }
@@ -2733,8 +2733,10 @@ function applyCampaignSnapshot(data) {
   campaign.limitReached  = data.limitReached || null;
   campaign.callLimit     = data.callLimit || 0;
   campaign.answeredLimit = data.answeredLimit || 0;
-  campaign.retryMaxAttempts  = data.retryMaxAttempts  || 2;
-  campaign.retryDelayMinutes = data.retryDelayMinutes || 120;
+  campaign.retryMaxAttempts      = data.retryMaxAttempts      || RETRY_UI_DEFAULTS.maxAttempts;
+  campaign.retryDelayMinutes     = data.retryDelayMinutes     || RETRY_UI_DEFAULTS.delayMinutes;
+  campaign.retryBusyDelayMinutes = data.retryBusyDelayMinutes || RETRY_UI_DEFAULTS.busyDelayMinutes;
+  campaign.retryDailyCap         = data.retryDailyCap         || RETRY_UI_DEFAULTS.dailyCap;
 
   const sel = $('campaignConcurrency');
   if (sel) sel.value = String(campaign.maxConcurrent);
@@ -2749,9 +2751,11 @@ function applyCampaignSnapshot(data) {
   setVal('campaignCallLimit',     data.callLimit     ? String(data.callLimit)     : '');
   setVal('campaignAnsweredLimit', data.answeredLimit ? String(data.answeredLimit) : '');
   // Kampanya yoksa (boş liste) önceki taslağın değerleri kalmasın — varsayılana dön.
-  setVal('campaignRetryAttempts', String(data.retryMaxAttempts  || 2));
-  setVal('campaignRetryDelay',    String(data.retryDelayMinutes || 120));
-  if ($('campaignRetryAttempts')) $('campaignRetryAttempts').dispatchEvent(new Event('change')); // "Hayır" ise süre pasif
+  setVal('campaignRetryAttempts',  String(campaign.retryMaxAttempts));
+  setVal('campaignRetryDelay',     String(campaign.retryDelayMinutes));
+  setVal('campaignRetryBusyDelay', String(campaign.retryBusyDelayMinutes));
+  setVal('campaignRetryDailyCap',  String(campaign.retryDailyCap));
+  syncRetryRule(); // cümle ve pasiflik seçimle eşleşsin
 
   // İlerleme çubuğu (ve içindeki çipler/sonuç paneli) taslakta anlamsız — henüz hiç
   // arama yok. Görünürlük TEK yerden: çağıranlar ayrı ayrı yönetince biri hep unutuyordu.
@@ -3157,25 +3161,38 @@ function retryDelayLabel(minutes) {
   if (minutes >= 60)   return (minutes / 60) + ' saat';
   return minutes + ' dakika';
 }
-function retryRuleSentence(maxAttempts, delayMinutes) {
+// Varsayılanlar sunucuyla birebir (src/campaigns.ts RETRY_DEFAULTS).
+const RETRY_UI_DEFAULTS = { maxAttempts: 3, delayMinutes: 120, busyDelayMinutes: 30, dailyCap: 2 };
+function retryRuleSentence(maxAttempts, delayMinutes, busyDelayMinutes, dailyCap) {
   if (maxAttempts <= 1) {
     return 'Her kişi yalnızca 1 kez aranır. Cevapsız ve meşgul çıkanlar öyle kalır; kampanya bitince "Yeniden çalıştır" ile toplu tekrar arayabilirsiniz.';
   }
   const extra = maxAttempts - 1;
-  return 'Cevapsız, meşgul ya da geçici hat hatası alan kişi ' + retryDelayLabel(delayMinutes) + ' sonra otomatik tekrar aranır — ' +
-    extra + ' kez daha, yani toplam en fazla ' + maxAttempts + ' deneme. ' +
-    'Görüşülen kişi bir daha aranmaz. Tekrar aramalar da arama saatlerinize uyar; saat dışına düşerse ilk uygun saatte yapılır.';
+  const gunluk = dailyCap && dailyCap < maxAttempts
+    ? ' Aynı kişi bir günde en fazla ' + dailyCap + ' kez çevrilir; kalan denemeler sonraki güne kalır.'
+    : '';
+  return 'Cevapsız çıkan kişi ' + retryDelayLabel(delayMinutes) + ', meşgul çıkan ' + retryDelayLabel(busyDelayMinutes) +
+    ' sonra otomatik tekrar aranır — ' + extra + ' kez daha, toplam en fazla ' + maxAttempts + ' deneme.' + gunluk +
+    ' Görüşülen kişi bir daha aranmaz. Tekrar aramalar arama saatlerinize uyar; saat dışına düşerse ilk uygun saatte yapılır.';
+}
+function readRetrySettingsFromForm() {
+  const num = (id, def) => { const v = parseInt(($(id) && $(id).value) || '', 10); return v > 0 ? v : def; };
+  return {
+    retryMaxAttempts:      num('campaignRetryAttempts',  RETRY_UI_DEFAULTS.maxAttempts),
+    retryDelayMinutes:     num('campaignRetryDelay',     RETRY_UI_DEFAULTS.delayMinutes),
+    retryBusyDelayMinutes: num('campaignRetryBusyDelay', RETRY_UI_DEFAULTS.busyDelayMinutes),
+    retryDailyCap:         num('campaignRetryDailyCap',  RETRY_UI_DEFAULTS.dailyCap),
+  };
 }
 function syncRetryRule() {
   const attemptsSel = $('campaignRetryAttempts');
-  const delaySel    = $('campaignRetryDelay');
-  if (!attemptsSel || !delaySel) return;
-  const maxAttempts = parseInt(attemptsSel.value, 10) || 1;
-  const delay       = parseInt(delaySel.value, 10) || 120;
-  // "tekrar arama" seçiliyse aralığın anlamı yok — pasifleştir.
-  delaySel.disabled = maxAttempts <= 1;
+  if (!attemptsSel) return;
+  const r = readRetrySettingsFromForm();
+  // Tekrar arama yoksa bekleme/tavan seçimlerinin anlamı yok — pasifleştir.
+  const yok = r.retryMaxAttempts <= 1;
+  ['campaignRetryDelay', 'campaignRetryBusyDelay', 'campaignRetryDailyCap'].forEach(id => { if ($(id)) $(id).disabled = yok; });
   const help = $('campaignRetryHelp');
-  if (help) help.textContent = retryRuleSentence(maxAttempts, delay);
+  if (help) help.textContent = retryRuleSentence(r.retryMaxAttempts, r.retryDelayMinutes, r.retryBusyDelayMinutes, r.retryDailyCap);
 }
 
 // Bir kişinin bu kampanyada kaç kez çevrildiğini durum etiketine ekler — "2 kez
@@ -3224,7 +3241,9 @@ function paintCampaignRerunBox() {
   const help = $('campaignRerunHelp');
   if (help) {
     const kural = (campaign.retryMaxAttempts || 1) > 1
-      ? 'ulaşılamayan yine ' + retryDelayLabel(campaign.retryDelayMinutes || 120) + ' arayla ' + ((campaign.retryMaxAttempts || 2) - 1) + ' kez daha denenir'
+      ? 'ulaşılamayan yine cevapsızsa ' + retryDelayLabel(campaign.retryDelayMinutes || RETRY_UI_DEFAULTS.delayMinutes) +
+        ', meşgulse ' + retryDelayLabel(campaign.retryBusyDelayMinutes || RETRY_UI_DEFAULTS.busyDelayMinutes) +
+        ' sonra ' + ((campaign.retryMaxAttempts || RETRY_UI_DEFAULTS.maxAttempts) - 1) + ' kez daha denenir'
       : 'herkes 1 kez aranır';
     help.textContent = 'Seçilenler aynı kampanyada tekrar aranır (' + kural + '). Randevu alınanlar hiçbir seçenekte aranmaz; önceki sonuçlar ve geçmiş korunur.';
   }
@@ -3637,9 +3656,7 @@ async function campaignStart() {
   const startFromIndex  = (startFromRaw  > 1  ? startFromRaw - 1 : 0); // UI 1-tabanlı → 0-tabanlı
   const callLimit       = (callLimitRaw  > 0  ? callLimitRaw   : 0);
   const answeredLimit   = (answeredLimitRaw > 0 ? answeredLimitRaw : 0);
-  const retryMaxAttempts = parseInt(($('campaignRetryAttempts')?.value || '2'), 10) || 2;
-  const retryDelayRaw    = parseInt(($('campaignRetryDelay')?.value    || ''), 10);
-  const retryDelayMinutes = (retryDelayRaw > 0 ? retryDelayRaw : 120);
+  const { retryMaxAttempts, retryDelayMinutes, retryBusyDelayMinutes, retryDailyCap } = readRetrySettingsFromForm();
 
   if (!campaign.id) {
     toast('Önce bir liste yükleyin', 'error');
@@ -3656,7 +3673,7 @@ async function campaignStart() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           campaignId: campaign.id, maxConcurrent: campaign.maxConcurrent,
-          startFromIndex, callLimit, answeredLimit, retryMaxAttempts, retryDelayMinutes,
+          startFromIndex, callLimit, answeredLimit, retryMaxAttempts, retryDelayMinutes, retryBusyDelayMinutes, retryDailyCap,
         }),
       });
       const json = await resp.json();
@@ -3701,6 +3718,8 @@ async function campaignStart() {
         answeredLimit,
         retryMaxAttempts,
         retryDelayMinutes,
+        retryBusyDelayMinutes,
+        retryDailyCap,
       }),
     });
     const json = await resp.json();

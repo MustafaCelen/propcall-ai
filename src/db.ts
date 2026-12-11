@@ -212,6 +212,12 @@ export async function initDb(): Promise<void> {
     -- mevcut kampanyaların kendi değerleri korunur.
     ALTER TABLE campaigns ALTER COLUMN retry_max_attempts  SET DEFAULT 2;
     ALTER TABLE campaigns ALTER COLUMN retry_delay_minutes SET DEFAULT 120;
+    -- 2026-12-11 sektör standardı (bkz. campaigns.ts RETRY_DEFAULTS): toplam 3 deneme,
+    -- meşgul için ayrı/kısa bekleme (30 dk), günde en fazla 2 otomatik tekrar.
+    -- Mevcut kampanyaların değerleri korunur; yeni sütunlar eski satırlarda varsayılanı alır.
+    ALTER TABLE campaigns ALTER COLUMN retry_max_attempts  SET DEFAULT 3;
+    ALTER TABLE campaigns ADD COLUMN IF NOT EXISTS retry_busy_delay_minutes INT NOT NULL DEFAULT 30;
+    ALTER TABLE campaigns ADD COLUMN IF NOT EXISTS retry_daily_cap          INT NOT NULL DEFAULT 2;
     -- Kampanya neden duraklatıldı: 'user' | 'credit' | 'plan' (bkz. campaigns.ts PauseReason).
     -- Akıllı Plan yalnızca kendi ('plan') duraklatmasını geri açar; danışmanın elle ya da
     -- kredi tükenmesiyle duraklatılan kampanyaya dokunmaz. status != 'paused' iken NULL.
