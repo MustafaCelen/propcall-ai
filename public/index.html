@@ -498,26 +498,28 @@
                  teknik alandı; danışman "deneme 2 ne demek, dakika neye göre?" diye
                  soruyordu. Değerler aynı: campaignRetryAttempts = TOPLAM deneme,
                  campaignRetryDelay = dakika. -->
-            <div class="concurrency-group camp-reattempt" title="Cevapsız veya meşgul çıkanlar aynı kampanya içinde otomatik olarak tekrar aranır; önceki sonuçlar korunur">
-              <label>Tekrar Arama</label>
+            <div class="concurrency-group camp-reattempt" title="Cevapsız, meşgul veya geçici hat hatası alanlar aynı kampanya içinde otomatik olarak tekrar aranır; önceki sonuçlar korunur">
+              <label>Ulaşılamayanı Tekrar Arama</label>
               <div class="camp-reattempt-row">
-                <span>Ulaşılamayanı tekrar ara:</span>
+                <span>Cevapsız / meşgul çıkanı</span>
                 <select id="campaignRetryAttempts">
-                  <option value="1">Hayır</option>
-                  <option value="2" selected>1 kez daha</option>
-                  <option value="3">2 kez daha</option>
-                  <option value="4">3 kez daha</option>
-                  <option value="5">4 kez daha</option>
+                  <option value="1">tekrar arama</option>
+                  <option value="2" selected>1 kez daha ara</option>
+                  <option value="3">2 kez daha ara</option>
+                  <option value="4">3 kez daha ara</option>
+                  <option value="5">4 kez daha ara</option>
                 </select>
                 <select id="campaignRetryDelay">
-                  <option value="30">30 dk sonra</option>
-                  <option value="60">1 saat sonra</option>
-                  <option value="120" selected>2 saat sonra</option>
-                  <option value="240">4 saat sonra</option>
-                  <option value="1440">1 gün sonra</option>
+                  <option value="30">30 dk arayla</option>
+                  <option value="60">1 saat arayla</option>
+                  <option value="120" selected>2 saat arayla</option>
+                  <option value="240">4 saat arayla</option>
+                  <option value="1440">1 gün arayla</option>
                 </select>
               </div>
-              <small class="camp-help">Cevapsız ve meşgul çıkanlar aynı kampanyada otomatik tekrar aranır; sonuçlar korunur.</small>
+              <!-- Kuralın tam cümlesi JS'te seçime göre yazılır (bkz. syncRetryRule, app.js) —
+                   danışman "1 kez daha / 2 saat" seçiminin pratikte ne demek olduğunu okur. -->
+              <small class="camp-help" id="campaignRetryHelp"></small>
             </div>
           </div>
 
@@ -532,9 +534,12 @@
             <!-- Biten/durdurulan kampanyada görünür: seçilen kesim AYNI kampanyada tekrar
                  aranır, önceki sonuçlar korunur (bkz. campaignRerun, campaign.ts). -->
             <div class="campaign-rerun" id="campaignRerunBox" style="display:none">
-              <span class="campaign-rerun-label">🔁 Yeniden çalıştır:</span>
-              <select id="campaignRerunScope"></select>
-              <button class="btn-secondary" id="btnCampaignRerun">Tekrar Ara</button>
+              <div class="campaign-rerun-row">
+                <span class="campaign-rerun-label">🔁 Yeniden çalıştır:</span>
+                <select id="campaignRerunScope"></select>
+                <button class="btn-secondary" id="btnCampaignRerun">Tekrar Ara</button>
+              </div>
+              <small class="campaign-rerun-help" id="campaignRerunHelp"></small>
             </div>
           </div>
 

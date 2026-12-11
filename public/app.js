@@ -638,14 +638,25 @@ function connectSSE() {
       const banner = document.createElement('div');
       banner.className = 'campaign-complete-banner';
       const pct = total ? Math.round(randevu / total * 100) : 0;
-      const unreachableCount = campaign.contacts.filter(c => c.status === 'cevapsız' || c.status === 'meşgul').length;
+      const cevapsiz = campaign.contacts.filter(c => c.status === 'cevapsız').length;
+      const mesgul   = campaign.contacts.filter(c => c.status === 'meşgul').length;
+      const unreachableCount = cevapsiz + mesgul;
+      // Ulaşılamayanlar kaç kez denendi — kuralın gerçekten uygulandığını göstermek için
+      // ("2 kez denendi" yazmazsa danışman otomatik tekrar aramanın çalıştığını bilmez).
+      const maxDeneme = campaign.contacts
+        .filter(c => c.status === 'cevapsız' || c.status === 'meşgul')
+        .reduce((m, c) => Math.max(m, c.attemptCount || 1), 0);
+      const denemeNotu = unreachableCount
+        ? (maxDeneme > 1 ? ', her biri ' + maxDeneme + ' kez denendi' : ', 1 kez denendi')
+        : '';
       banner.innerHTML =
         '🏁 <strong>Kampanya Tamamlandı!</strong> ' +
         '<span class="ccb-stat">📅 ' + randevu + ' randevu</span> · ' +
         '<span class="ccb-stat">📞 ' + total + ' kişi</span> · ' +
         '<span class="ccb-stat ccb-rate">%' + pct + ' dönüşüm</span>' +
         (unreachableCount
-          ? ' <span class="ccb-hint">📵 ' + unreachableCount + ' kişiye ulaşılamadı — yukarıdaki "🔁 Yeniden çalıştır" ile aynı kampanyada tekrar arayabilirsiniz.</span>'
+          ? ' <span class="ccb-hint">📵 ' + unreachableCount + ' kişiye ulaşılamadı (' + cevapsiz + ' cevapsız · ' + mesgul + ' meşgul' + denemeNotu + '). ' +
+            'Otomatik tekrar arama hakları bitti; istersen yukarıdaki "🔁 Yeniden çalıştır" ile aynı kampanyada tekrar ara — önceki sonuçlar korunur.</span>'
           : '');
       bar.appendChild(banner);
     }
@@ -2407,10 +2418,9 @@ function initCampaign() {
   $('campaignConcurrency').addEventListener('change', function() {
     campaign.maxConcurrent = parseInt(this.value, 10);
   });
-  // "Hayır" seçiliyse bekleme süresinin anlamı yok — pasifleştir.
-  const syncRetryDelay = () => { $('campaignRetryDelay').disabled = $('campaignRetryAttempts').value === '1'; };
-  $('campaignRetryAttempts').addEventListener('change', syncRetryDelay);
-  syncRetryDelay();
+  $('campaignRetryAttempts').addEventListener('change', syncRetryRule);
+  $('campaignRetryDelay').addEventListener('change', syncRetryRule);
+  syncRetryRule();
   loadCampaignState();
 }
 
@@ -2718,6 +2728,8 @@ function applyCampaignSnapshot(data) {
   campaign.limitReached  = data.limitReached || null;
   campaign.callLimit     = data.callLimit || 0;
   campaign.answeredLimit = data.answeredLimit || 0;
+  campaign.retryMaxAttempts  = data.retryMaxAttempts  || 2;
+  campaign.retryDelayMinutes = data.retryDelayMinutes || 120;
 
   const sel = $('campaignConcurrency');
   if (sel) sel.value = String(campaign.maxConcurrent);
@@ -3130,6 +3142,46 @@ function rerunMatchesLocal(c, scope) {
   return false;
 }
 
+// ─── Tekrar arama kuralı — tek cümle ─────────────────────────────────────────
+// Seçimlerin ("1 kez daha", "2 saat arayla") motorda ne anlama geldiğini danışmanın
+// diliyle yazar. Kural kaynağı applyOutcome (campaign.ts): cevapsız / meşgul / geçici
+// hat hatası → retryDelayMinutes sonra tekrar, toplam retryMaxAttempts deneme; görüşülen
+// kişi bir daha aranmaz; tekrar aramalar da arama saatlerine uyar (fillQueue).
+function retryDelayLabel(minutes) {
+  if (minutes >= 1440) return (minutes / 1440) + ' gün';
+  if (minutes >= 60)   return (minutes / 60) + ' saat';
+  return minutes + ' dakika';
+}
+function retryRuleSentence(maxAttempts, delayMinutes) {
+  if (maxAttempts <= 1) {
+    return 'Her kişi yalnızca 1 kez aranır. Cevapsız ve meşgul çıkanlar öyle kalır; kampanya bitince "Yeniden çalıştır" ile toplu tekrar arayabilirsiniz.';
+  }
+  const extra = maxAttempts - 1;
+  return 'Cevapsız, meşgul ya da geçici hat hatası alan kişi ' + retryDelayLabel(delayMinutes) + ' sonra otomatik tekrar aranır — ' +
+    extra + ' kez daha, yani toplam en fazla ' + maxAttempts + ' deneme. ' +
+    'Görüşülen kişi bir daha aranmaz. Tekrar aramalar da arama saatlerinize uyar; saat dışına düşerse ilk uygun saatte yapılır.';
+}
+function syncRetryRule() {
+  const attemptsSel = $('campaignRetryAttempts');
+  const delaySel    = $('campaignRetryDelay');
+  if (!attemptsSel || !delaySel) return;
+  const maxAttempts = parseInt(attemptsSel.value, 10) || 1;
+  const delay       = parseInt(delaySel.value, 10) || 120;
+  // "tekrar arama" seçiliyse aralığın anlamı yok — pasifleştir.
+  delaySel.disabled = maxAttempts <= 1;
+  const help = $('campaignRetryHelp');
+  if (help) help.textContent = retryRuleSentence(maxAttempts, delay);
+}
+
+// Bir kişinin bu kampanyada kaç kez çevrildiğini durum etiketine ekler — "2 kez
+// denendi" yazmazsa danışman "neden tekrar aramadı?" diye sorar; tekrar hakkı bitmiş
+// kişiyle hiç denenmemiş kişi aynı "📵 Cevapsız" görünür.
+function attemptSuffix(c) {
+  const n = c.attemptCount || 1;
+  if (n <= 1) return '';
+  return ' <span class="ct-attempts" title="Bu kampanyada ' + n + ' kez çevrildi, tekrar arama hakkı bitti. Kampanya bitince “Yeniden çalıştır” ile tekrar arayabilirsiniz.">· ' + n + ' kez denendi</span>';
+}
+
 // "🔁 Yeniden çalıştır" kutusu yalnızca biten/durdurulan kampanyada görünür;
 // seçenekler o anki sayılarla etiketlenir, sıfır olanlar seçilemez.
 function paintCampaignRerunBox() {
@@ -3156,6 +3208,16 @@ function paintCampaignRerunBox() {
   const seciliSayi = campaign.contacts.filter(c => rerunMatchesLocal(c, secili)).length;
   sel.value = seciliSayi ? secili : (kapsamlar.find(([k]) => campaign.contacts.some(c => rerunMatchesLocal(c, k))) || ['unreachable'])[0];
   $('btnCampaignRerun').disabled = !campaign.contacts.some(c => rerunMatchesLocal(c, sel.value));
+
+  // Ne olacağını tek cümleyle söyle: seçilenler aynı tekrar arama kuralıyla aranır,
+  // randevu alınan hiçbir seçenekte aranmaz, önceki sonuçlar silinmez.
+  const help = $('campaignRerunHelp');
+  if (help) {
+    const kural = (campaign.retryMaxAttempts || 1) > 1
+      ? 'ulaşılamayan yine ' + retryDelayLabel(campaign.retryDelayMinutes || 120) + ' arayla ' + ((campaign.retryMaxAttempts || 2) - 1) + ' kez daha denenir'
+      : 'herkes 1 kez aranır';
+    help.textContent = 'Seçilenler aynı kampanyada tekrar aranır (' + kural + '). Randevu alınanlar hiçbir seçenekte aranmaz; önceki sonuçlar ve geçmiş korunur.';
+  }
 }
 
 async function rerunCampaign() {
@@ -3325,8 +3387,8 @@ function attachCampaignRowClicks(tbody) {
 function resolveCampaignStatusTag(c) {
   if (c.status === 'bekliyor')   return '<span class="ctag ct-wait">Bekliyor</span>';
   if (c.status === 'arıyor')     return '<span class="ctag ct-calling">📞 Arıyor</span>';
-  if (c.status === 'cevapsız')   return '<span class="ctag ct-miss">📵 Cevapsız</span>';
-  if (c.status === 'meşgul')     return '<span class="ctag ct-busy">⏰ Meşgul</span>';
+  if (c.status === 'cevapsız')   return '<span class="ctag ct-miss">📵 Cevapsız' + attemptSuffix(c) + '</span>';
+  if (c.status === 'meşgul')     return '<span class="ctag ct-busy">⏰ Meşgul' + attemptSuffix(c) + '</span>';
   // Atlanmış 'başarısız' = hiç aranmadı. Gerçek arama hatasından ayrı etiketlenir
   // (bkz. categorizeCampaignContact) ve rozet atlamanın TÜRÜNÜ söyler — danışman
   // "neden aranmadı" sorusunun cevabını tooltip açmadan görsün.
@@ -3353,7 +3415,11 @@ function resolveCampaignStatusTag(c) {
       neZaman = ' — ' + (bugun ? '' : t.toLocaleDateString('tr-TR', { timeZone: 'Europe/Istanbul', day: '2-digit', month: '2-digit' }) + ' ') +
         t.toLocaleTimeString('tr-TR', { timeZone: 'Europe/Istanbul', hour: '2-digit', minute: '2-digit' }) + '\'de tekrar aranacak';
     }
-    return '<span class="ctag ct-retry" title="' + esc(c.failureReason || 'Otomatik tekrar aranacak') + '">' + neOldu + neZaman + '</span>';
+    // Kaçıncı deneme olacağı: "2. deneme / 3" — danışman kalan hakkı tek bakışta görsün.
+    const sonraki = (c.attemptCount || 1) + 1;
+    const toplam  = campaign.retryMaxAttempts || sonraki;
+    const deneme  = ' <span class="ct-attempts">(' + sonraki + '. deneme / ' + toplam + ')</span>';
+    return '<span class="ctag ct-retry" title="' + esc(c.failureReason || 'Otomatik tekrar aranacak — arama saatleri dışına düşerse ilk uygun saatte') + '">' + neOldu + neZaman + deneme + '</span>';
   }
   if (c.status === 'tamamlandı') {
     if (c.result && c.result.randevu_alindi === true)  return '<span class="ctag ct-appt">✅ Randevu</span>';
