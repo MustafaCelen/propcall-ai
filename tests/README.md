@@ -48,6 +48,23 @@ durur. Akıllı Plan testleri, oluşturduğu planı **hemen `paused` durumuna ç
 (scheduler sadece `status='active'` planları tetikler) — bu, planın gün/saat
 ayarından bağımsız olarak otomatik tetiklenme riskini sıfırlar.
 
+## Motor testi — `tests/engine/` (gerçek arama YOK)
+
+Kampanya motorunun tekrar arama kuralları (sonuca göre bekleme, günlük tavan, toplam
+deneme, "Yeniden çalıştır" sayaç sıfırlama, 30 gün sistem geneli soğuma) **staging
+konteynerinin içinde**, derlenmiş `/app/dist` motoru ve gerçek staging Postgres'i ile
+uçtan uca sürülür. Vapi katmanı o süreçte sahteyle değiştirilir (`createVapiCall` sahte
+id döner), bu yüzden telefon hiç çalmaz. Test kendi kampanyasını ve sahte arama
+satırlarını (`vapi_call_id LIKE 'fake_%'`) sonunda siler.
+
+```bash
+bash tests/engine/run-on-staging.sh     # ENGINE_TEST_OK bekle
+```
+
+Motor iç durumuna `src/campaign.ts` → `__engineTestHooks` ile erişir; üretim kodu bunu
+kullanmaz. Playwright suite ile aynı anda ÇALIŞTIRMAYIN (aynı test kullanıcısının "en son
+kampanyası" değişir, UI spec'leri yanlış kampanyayı görür).
+
 ## Arayüz (tarayıcı) testleri — `ui-*.spec.ts`
 
 API testlerinden farklı olarak bunlar gerçek tarayıcıyı sürer: dosya seçer, form

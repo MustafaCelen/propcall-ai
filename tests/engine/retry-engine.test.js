@@ -48,7 +48,25 @@ function check(cond, msg) {
 }
 function minutesFromNow(iso) { return (new Date(iso).getTime() - Date.now()) / 60000; }
 function near(iso, minutes, tol = 3) { const d = minutesFromNow(iso); return Math.abs(d - minutes) <= tol; }
-async function settle() { for (let i = 0; i < 20; i++) { await sleep(150); const e = CUR(); if (!e || !e.filling) break; } await sleep(200); }
+// fillQueue asenkron ve kişi başına DB sorgusu yapar; ayrıca kullanıcı tavanı
+// (maxConcurrentCalls, varsayılan 3) aynı anda en fazla 3 kişiyi çevirir. Bu yüzden
+// "kaç kişi çevrildi" sabit bekleme ile değil, koşul sağlanınca/sabitlenince okunur.
+async function waitUntil(pred, label, timeoutMs = 20000) {
+  const t0 = Date.now();
+  while (Date.now() - t0 < timeoutMs) { if (pred()) return true; await sleep(100); }
+  console.log('  ! zaman aşımı: ' + label);
+  return false;
+}
+async function settle() {
+  let last = -1, stableSince = Date.now();
+  const t0 = Date.now();
+  while (Date.now() - t0 < 20000) {
+    const e = CUR();
+    if (dialCount !== last) { last = dialCount; stableSince = Date.now(); }
+    if ((!e || !e.filling) && Date.now() - stableSince > 800) return;
+    await sleep(100);
+  }
+}
 let campId = null;
 const CUR = () => hooks.engines.get(campId);
 const byPhone = p => CUR().contacts.find(c => c.phone === p);
@@ -84,10 +102,20 @@ const P = { noAns: '+905000000101', busy: '+905000000102', sip: '+905000000103',
   const entry = CUR();
   check(entry.retryMaxAttempts === 3 && entry.retryDelayMinutes === 120 && entry.retryBusyDelayMinutes === 30 && entry.retryDailyCap === 2, 'ayarlar motora geldi (3 / 120 / 30 / günde 2)');
   await campaign.campaignStart(uat.id, campId);
-  await settle();
+  await waitUntil(() => dialCount >= 3, 'ilk 3 çevirme'); await settle();
   if (CUR().paused) console.log('  ! kampanya duraklamış: ' + CUR().pauseReason);
-  check(['noAns', 'busy', 'sip', 'ok'].every(k => byPhone(P[k]).status === 'arıyor'), '4 kişi çevrildi (arıyor)');
+  check(['noAns', 'busy', 'sip'].every(k => byPhone(P[k]).status === 'arıyor'), 'ilk 3 kişi çevrildi (arıyor) — kullanıcı tavanı 3 eşzamanlı');
   check(byPhone(P.noAns).attemptCount === 1 && byPhone(P.noAns).attemptTimes.length === 1, 'attemptCount=1, attemptTimes=1');
+
+  console.log('\n[2] Sonuçlar → sonuca göre bekleme');
+  await ended(P.noAns, 'no-answer', 'customer-did-not-answer');
+  await ended(P.busy,  'busy',      'customer-busy');
+  await ended(P.sip,   'failed',    'call.in-progress.error-sip-telephony-provider-failed-to-connect-call');
+  await waitUntil(() => dialedFor(P.ok).length === 1, '"ok" çevrildi'); await settle();
+  check(byPhone(P.noAns).status === 'tekrar-planlandı' && byPhone(P.noAns).lastOutcome === 'cevapsız' && near(byPhone(P.noAns).nextRetryAt, 120), 'cevapsız → 120 dk sonra tekrar');
+  check(byPhone(P.busy).status === 'tekrar-planlandı' && byPhone(P.busy).lastOutcome === 'meşgul' && near(byPhone(P.busy).nextRetryAt, 30), 'meşgul → 30 dk sonra tekrar');
+  check(byPhone(P.sip).status === 'tekrar-planlandı' && byPhone(P.sip).lastOutcome === 'başarısız' && near(byPhone(P.sip).nextRetryAt, 15), 'geçici hat hatası → 15 dk sonra tekrar');
+  check(byPhone(P.ok).status === 'arıyor', 'slot boşalınca sıradaki ("ok") çevrildi');
   const cool = byPhone(P.cool);
   check(cool.status === 'başarısız' && cool.skipKind === 'duplicate', 'soğuma: başka danışmanın görüştüğü numara atlandı (skipKind duplicate)');
   check(/başka bir danışman/.test(cool.skipReason || '') && /30 gün/.test(cool.skipReason || ''), 'soğuma sebebi: "başka bir danışman … 30 gün"');
@@ -109,7 +137,7 @@ const P = { noAns: '+905000000101', busy: '+905000000102', sip: '+905000000103',
   console.log('\n[3] Zamanı gelen tekrarlar çevrilir');
   ['noAns', 'busy', 'sip'].forEach(k => forceDue(P[k]));
   const before = dialCount;
-  await hooks.fillQueue(CUR()); await settle();
+  await hooks.fillQueue(CUR()); await waitUntil(() => dialCount >= before + 3, '3 tekrar'); await settle();
   check(dialCount === before + 3, '3 tekrar çevrildi');
   check(byPhone(P.noAns).attemptCount === 2 && byPhone(P.noAns).attemptTimes.length === 2, 'attemptCount=2');
   await ended(P.noAns, 'no-answer', 'customer-did-not-answer');
@@ -132,7 +160,7 @@ const P = { noAns: '+905000000101', busy: '+905000000102', sip: '+905000000103',
   CUR().retryDailyCap = 3;
   ['noAns', 'busy', 'sip'].forEach(k => forceDue(P[k]));
   const before3 = dialCount;
-  await hooks.fillQueue(CUR()); await settle();
+  await hooks.fillQueue(CUR()); await waitUntil(() => dialCount >= before3 + 3, '3. denemeler'); await settle();
   check(dialCount === before3 + 3, '3. denemeler çevrildi');
   await ended(P.noAns, 'no-answer', 'customer-did-not-answer');
   await ended(P.busy,  'busy',      'customer-busy');
@@ -144,7 +172,8 @@ const P = { noAns: '+905000000101', busy: '+905000000102', sip: '+905000000103',
 
   console.log('\n[6] Yeniden çalıştır (ulaşılamayanlar): sayaç sıfırlanır, hemen çevrilir, kural yeniden işler');
   const { requeued } = await campaign.campaignRerun(uat.id, campId, 'unreachable');
-  await settle();
+  const before4 = dialCount;
+  await waitUntil(() => dialCount >= before4 + 3, 'yeniden çalıştır çevirmeleri'); await settle();
   check(requeued === 3, '3 kişi kuyruğa alındı');
   const r = byPhone(P.noAns);
   check(r.priorAttempts === 3 && r.attemptCount === 1 && r.attemptTimes.length === 4, 'priorAttempts=3, bu tur attemptCount=1, toplam 4 çevirme');

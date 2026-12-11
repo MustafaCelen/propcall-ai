@@ -13,9 +13,15 @@ test.describe('Tekrar arama kuralı — arayüz', () => {
     await cleanupE2EDrafts(request);
     await page.addInitScript(CLEAR_FOCUS_INIT);
     const errors = trackPageErrors(page);
+    // Ekran "en son kampanya"yı gösterir; ayarı verilmemiş taze bir taslak yükle ki
+    // form sunucu VARSAYILANIYLA dolsun (önceki kampanyaların seçimine bağlı kalmasın).
+    const d = (await (await request.post('/api/campaign/load', {
+      data: { contacts: [kisi], maxConcurrent: 1, name: 'E2E UI Kural Varsayılan ' + Date.now() },
+    })).json()).data;
     await openApp(page);
     await switchTab(page, 'campaign');
     await waitCampaignLoaded(page);
+    await expect(page.locator('#campaignTableBody')).toContainText('E2E UI Kural', { timeout: 15_000 });
 
     const help = page.locator('#campaignRetryHelp');
     // Varsayılan: 3 deneme, cevapsız 2 saat, meşgul 30 dk, günde 2
@@ -58,6 +64,7 @@ test.describe('Tekrar arama kuralı — arayüz', () => {
     expect(totals).toEqual([1, 2, 4]);
 
     expect(errors, errors.join('\n')).toEqual([]);
+    await deleteCampaign(request, d.campaignId);
   });
 
   test('yüklenen taslağın ayarları F5 sonrası forma geri gelir', async ({ page, request }) => {

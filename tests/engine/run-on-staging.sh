@@ -1,10 +1,16 @@
 #!/usr/bin/env bash
 # Motor testini staging konteynerinde çalıştırır (gerçek arama yapılmaz, Vapi sahte).
 # Kullanım: bash tests/engine/run-on-staging.sh
-# Not: tests/ klasörü imaja kopyalanır (Dockerfile COPY . .) ama deploy'u beklemek
-# yerine dosyayı base64 ile gönderiyoruz — yerel sürüm her zaman çalışır.
+# railway ssh'ta scp yok ve komut satırı uzunluğu sınırlı — dosya base64 parçalarıyla
+# /tmp'ye yazılır, sonra çözülüp çalıştırılır.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
+SSH="railway ssh --service propcall-app-staging --environment staging --"
 B64=$(base64 -w0 tests/engine/retry-engine.test.js)
-railway ssh --service propcall-app-staging --environment staging -- \
-  node -e "const s=Buffer.from('$B64','base64').toString('utf8'); const m=new (require('module'))('engine-test'); m.filename='/app/engine-test.js'; m.paths=require('module')._nodeModulePaths('/app'); m._compile(s,'/app/engine-test.js');"
+$SSH sh -c "rm -f /tmp/engine-test.b64" >/dev/null
+CHUNK=2500
+for ((i = 0; i < ${#B64}; i += CHUNK)); do
+  part=${B64:i:CHUNK}
+  $SSH sh -c "printf %s $part >> /tmp/engine-test.b64" >/dev/null
+done
+$SSH sh -c "base64 -d /tmp/engine-test.b64 > /tmp/engine-test.js && cd /app && node /tmp/engine-test.js"
