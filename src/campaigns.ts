@@ -65,7 +65,11 @@ export interface CampaignContact {
   result: CallSummary | null;
   duration?: number;
   callStartTs?: number;
-  attemptCount?: number;      // bu kişi kaç kez arandı (fresh + retry toplamı)
+  attemptCount?: number;      // bu turda kaç kez arandı (fresh + retry) — tekrar arama kuralı buna bakar
+  // "Yeniden çalıştır" her seferinde attemptCount'u sıfırlar ki tekrar arama kuralı
+  // yeniden işlesin; önceki turların aramaları burada toplanır (UI "N kez denendi"
+  // için attemptCount + priorAttempts gösterir).
+  priorAttempts?: number;
   nextRetryAt?: string | null; // ISO — 'tekrar-planlandı' durumundayken bu zamandan sonra tekrar aranabilir
   // 'tekrar-planlandı' durumu asıl sonucu (cevapsız mı, meşgul mü) ezer; danışmana
   // "Cevapsız — 14:30'da tekrar aranacak" diyebilmek için son sonuç burada saklanır.

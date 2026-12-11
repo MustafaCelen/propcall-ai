@@ -753,6 +753,12 @@ export async function campaignRerun(
     c.skipResumable = undefined;
     c.nextRetryAt   = null;
     c.lastOutcome   = undefined;
+    // Deneme sayacı yeni tur için sıfırlanır — aksi halde hakkı bitmiş kişi (zaten
+    // yeniden çalıştırmanın tipik hedefi) bir kez aranıp tekrar cevapsız kalınca
+    // otomatik tekrar aranmaz, UI'daki "yine N kez daha denenir" vaadi boşa çıkar.
+    // Toplam geçmiş priorAttempts'ta korunur.
+    c.priorAttempts = (c.priorAttempts ?? 0) + (c.attemptCount ?? 0);
+    c.attemptCount  = 0;
     requeued++;
   }
   if (!requeued) return { requeued: 0 };

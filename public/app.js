@@ -643,12 +643,17 @@ function connectSSE() {
       const unreachableCount = cevapsiz + mesgul;
       // Ulaşılamayanlar kaç kez denendi — kuralın gerçekten uygulandığını göstermek için
       // ("2 kez denendi" yazmazsa danışman otomatik tekrar aramanın çalıştığını bilmez).
-      const maxDeneme = campaign.contacts
+      // Yeniden çalıştırılan kampanyada kişiler farklı sayıda denenmiş olur; bu yüzden
+      // "her biri" değil "en fazla" / "en az … en fazla" yazılır.
+      const denemeler = campaign.contacts
         .filter(c => c.status === 'cevapsız' || c.status === 'meşgul')
-        .reduce((m, c) => Math.max(m, c.attemptCount || 1), 0);
-      const denemeNotu = unreachableCount
-        ? (maxDeneme > 1 ? ', her biri ' + maxDeneme + ' kez denendi' : ', 1 kez denendi')
-        : '';
+        .map(totalAttempts);
+      const maxDeneme = denemeler.reduce((m, n) => Math.max(m, n), 0);
+      const minDeneme = denemeler.reduce((m, n) => Math.min(m, n), Infinity);
+      const denemeNotu = !unreachableCount ? ''
+        : maxDeneme <= 1 ? ', 1 kez denendi'
+        : minDeneme === maxDeneme ? ', her biri ' + maxDeneme + ' kez denendi'
+        : ', ' + minDeneme + '–' + maxDeneme + ' kez denendi';
       banner.innerHTML =
         '🏁 <strong>Kampanya Tamamlandı!</strong> ' +
         '<span class="ccb-stat">📅 ' + randevu + ' randevu</span> · ' +
@@ -3176,10 +3181,15 @@ function syncRetryRule() {
 // Bir kişinin bu kampanyada kaç kez çevrildiğini durum etiketine ekler — "2 kez
 // denendi" yazmazsa danışman "neden tekrar aramadı?" diye sorar; tekrar hakkı bitmiş
 // kişiyle hiç denenmemiş kişi aynı "📵 Cevapsız" görünür.
+// Toplam çevrilme: bu turun denemeleri + önceki "Yeniden çalıştır" turları.
+function totalAttempts(c) {
+  return (c.attemptCount || 0) + (c.priorAttempts || 0) || 1;
+}
 function attemptSuffix(c) {
-  const n = c.attemptCount || 1;
+  const n = totalAttempts(c);
   if (n <= 1) return '';
-  return ' <span class="ct-attempts" title="Bu kampanyada ' + n + ' kez çevrildi, tekrar arama hakkı bitti. Kampanya bitince “Yeniden çalıştır” ile tekrar arayabilirsiniz.">· ' + n + ' kez denendi</span>';
+  const tur = c.priorAttempts ? ' (' + (c.attemptCount || 1) + ' kez bu turda)' : '';
+  return ' <span class="ct-attempts" title="Bu kampanyada toplam ' + n + ' kez çevrildi' + tur + ', tekrar arama hakkı bitti. Kampanya bitince “Yeniden çalıştır” ile tekrar arayabilirsiniz.">· ' + n + ' kez denendi</span>';
 }
 
 // "🔁 Yeniden çalıştır" kutusu yalnızca biten/durdurulan kampanyada görünür;
