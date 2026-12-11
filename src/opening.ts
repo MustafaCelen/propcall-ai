@@ -164,11 +164,18 @@ export function ensureCompanyInfo(systemPrompt: string): string {
 // (55 sn konuşma + 10 sn bekleme = 2 dk). Çözüm: her aramada prompt'a endCall kuralı
 // eklenir; senaryo metninde "endCall" zaten geçiyorsa dokunulmaz. Prompt'un SONUNA
 // değil BAŞINA konur (modeller başı güçlü ağırlıklandırır) — açılış bloğundan sonra.
+// 2026-12-11 (Mehtap test araması): model "Olur" sonrası adım 3'ün cümlesini HİÇ
+// söylemeden endCall çağırdı; Vapi varsayılan "Hoşça kal." dedi ve kapattı. "DERHAL kes"
+// ifadesi "hemen endCall çağır" diye okunuyor. Kural artık sırayı açıkça kurar: kapanış
+// cümlesi ve endCall AYNI yanıtta — önce cümlenin tamamı, sonra araç; cümlesiz endCall yasak.
 export const END_CALL_RULE_BLOCK = `[Kapanış — ZORUNLU, her senaryoda geçerli]
-Senaryodaki "DERHAL kes" / "aramayı bitir" ifadeleri şu demektir: kapanış cümlesini
-söyledikten hemen sonra endCall fonksiyonunu çağır. Karşı taraf "iyi günler", "tamam"
-vb. dese bile cevap verme, yeni cümle kurma; sadece endCall çağır. Kapanıştan sonra
-sessizce beklemek YASAK — beklenen her saniye müşteriye faturalanır.`;
+Senaryodaki "DERHAL kes" / "aramayı bitir" ifadeleri şu demektir: o adımda verilen
+kapanış cümlesini EKSİKSİZ söyle ve AYNI yanıtta, cümlenin hemen ardından endCall
+fonksiyonunu çağır. Sıra: ÖNCE kapanış cümlesinin tamamı, SONRA endCall. Kapanış
+cümlesini söylemeden endCall çağırmak YASAK — müşteri o zaman yalnızca yarım bir
+"hoşça kal" duyar. Karşı taraf "iyi günler", "tamam" vb. dese bile cevap verme, yeni
+cümle kurma; sadece endCall çağır. Kapanıştan sonra sessizce beklemek YASAK — beklenen
+her saniye müşteriye faturalanır.`;
 
 const END_CALL_RE = /endCall/;
 
