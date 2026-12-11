@@ -325,6 +325,45 @@ export async function findRecentCallForPhone(
   return r ? { vapiCallId: r.vapi_call_id, status: r.status, summary: r.summary } : null;
 }
 
+// SİSTEM GENELİ görüşme soğuma kuralı (Mustafa, 2026-12-11): telefonu AÇMIŞ bir kişi,
+// hangi danışman aramış olsun, GLOBAL_ANSWERED_COOLDOWN_DAYS içinde PropCall üzerinden
+// bir daha aranmaz — aynı ofis grubundan iki danışmanın aynı ev sahibini bir ay içinde
+// iki kez araması markaya zarar verir. Yalnızca status='completed' (gerçekten konuşulmuş);
+// cevapsız/meşgul/hata sayılmaz. Başka kullanıcının görüşme ÖZETİ dönmez — sadece kimin
+// (userId) ve ne zaman aradığı; arayan tarafa öteki danışmanın verisi sızdırılmaz.
+export const GLOBAL_ANSWERED_COOLDOWN_DAYS = (() => {
+  const n = parseInt(process.env.GLOBAL_ANSWERED_COOLDOWN_DAYS || '', 10);
+  return Number.isFinite(n) && n >= 0 ? n : 30;
+})();
+
+export function answeredCooldownStartIso(now = new Date()): string {
+  return new Date(now.getTime() - GLOBAL_ANSWERED_COOLDOWN_DAYS * 86_400_000).toISOString();
+}
+
+// Danışmana gösterilecek tek cümle. Başka hesabın araması için kimlik verilmez.
+export function answeredCooldownReason(hit: { userId: string; startTime: string }, requesterUserId: string): string {
+  const gun = Math.max(0, Math.floor((Date.now() - new Date(hit.startTime).getTime()) / 86_400_000));
+  const kim = hit.userId === requesterUserId ? 'sizin tarafınızdan' : 'başka bir danışman tarafından';
+  const kac = gun === 0 ? 'bugün' : `${gun} gün önce`;
+  return `Bu kişiyle ${kac} ${kim} görüşülmüş — telefonu açan kişiler ${GLOBAL_ANSWERED_COOLDOWN_DAYS} gün boyunca PropCall üzerinden tekrar aranmaz.`;
+}
+
+export async function findRecentAnsweredCallAnyUser(
+  phone: string, sinceIso: string,
+): Promise<{ userId: string; startTime: string } | null> {
+  const { rows } = await pool.query<{ user_id: string; start_time: string }>(
+    `SELECT user_id, start_time
+     FROM calls
+     WHERE data->>'customerPhone' = ANY($1::text[]) AND start_time >= $2
+       AND status = 'completed' AND is_practice = false
+     ORDER BY start_time DESC
+     LIMIT 1`,
+    [phoneVariants(phone), sinceIso],
+  );
+  const r = rows[0];
+  return r ? { userId: r.user_id, startTime: new Date(r.start_time).toISOString() } : null;
+}
+
 // Kampanya-BAĞIMSIZ, tüm zamanlar — bir numara bu kullanıcı tarafından toplamda
 // kaç kez aranmış (is_practice hariç, gerçek aramalar). Toplu Arama tablosunda
 // "bu kişi daha önce kaç kez arandı" göstergesi için — danışman aynı numarayı

@@ -64,6 +64,7 @@ import {
   appendTranscript, stripAudioTags, updateCosts, saveCallSummary, getCallOwnerUserId, getCallCountsByPhone,
   endedReasonToStatus, getStats, exportCSV, getCampaignStats, reconcileStaleCalls, getAdminUserComparison, getDataHealth,
   getCallsForScenario, assertDateParam,
+  findRecentAnsweredCallAnyUser, answeredCooldownStartIso, answeredCooldownReason, GLOBAL_ANSWERED_COOLDOWN_DAYS,
 } from './calls';
 import { VapiCallRequest, VapiWebhookPayload, VapiCostItem, CallFilters, CallRecord, CallCosts, LEAD_STAGES, LOST_REASONS, normalizeLeadStage, isKnownLeadStage, Lead, CustomerInfo, ScenarioVoiceModel, SCENARIO_VOICE_MODELS } from './types';
 import {
@@ -789,6 +790,13 @@ app.post('/api/call', requireUserAuth, async (req: Request, res: Response) => {
 
     if (await isPhoneBlocked(customer.phone)) {
       return res.status(403).json({ success: false, error: 'Bu numara ret listesinde — daha önce "bir daha aramayın" talebinde bulunmuş, aranamaz.' });
+    }
+
+    // Sistem geneli görüşme soğuması — kampanya motoruyla aynı kural (bkz. campaign.ts
+    // fillQueueInner): telefonu açmış kişi, hangi danışman aramış olsun, 30 gün aranmaz.
+    if (GLOBAL_ANSWERED_COOLDOWN_DAYS > 0) {
+      const hit = await findRecentAnsweredCallAnyUser(customer.phone, answeredCooldownStartIso());
+      if (hit) return res.status(409).json({ success: false, error: answeredCooldownReason(hit, req.userId!) });
     }
 
     const balance = await getUserBalance(req.userId!);

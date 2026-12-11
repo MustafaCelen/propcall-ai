@@ -18,6 +18,7 @@ import { translateDialError, translateEndedReason } from './campaignErrors';
 import {
   readCall, createCall, callStatusToTurkish,
   getBestCallsByPhoneForCampaign, findRecentCallForPhone, BestCallInfo,
+  findRecentAnsweredCallAnyUser, answeredCooldownStartIso, answeredCooldownReason, GLOBAL_ANSWERED_COOLDOWN_DAYS,
 } from './calls';
 import { getScenario } from './scenarios';
 import { pickOpeningVariant, buildCallPrompt, nameVariableValues, resolveWaitForGreeting, customerSpokenName } from './opening';
@@ -1530,6 +1531,22 @@ async function fillQueueInner(entry: CampaignEngineEntry): Promise<void> {
       // danışmana kampanyada gerçek bir hata varmış gibi yanlış izlenim veriyordu.
       console.log(`[Campaign] Tekrar arama kontrolü: "${c.name}" (${c.phone}) zaten arandı (${already.vapiCallId}) — tekrar aranmadı, durum senkronize edildi.`);
       continue;
+    }
+
+    // Sistem geneli görüşme soğuması: bu numarayla son GLOBAL_ANSWERED_COOLDOWN_DAYS gün
+    // içinde HERHANGİ bir danışman gerçekten konuşmuşsa (telefon açılmış) aranmaz.
+    // Danışmanın kendi penceresinden (yukarıdaki kontrol, 1-90 gün) bağımsız bir taban;
+    // yalnızca cevaplanan aramalar sayılır, ulaşılamayan kişi bu kurala takılmaz.
+    if (GLOBAL_ANSWERED_COOLDOWN_DAYS > 0 && !DUPLICATE_PROTECTION_DISABLED) {
+      const hit = await findRecentAnsweredCallAnyUser(c.phone, answeredCooldownStartIso());
+      if (hit) {
+        c.status     = 'başarısız';
+        c.skipReason = answeredCooldownReason(hit, entry.userId);
+        c.skipKind   = 'duplicate';
+        reconciledAny = true;
+        console.log(`[Campaign] Görüşme soğuması: "${c.name}" ${hit.userId === entry.userId ? 'aynı' : 'başka'} hesapça ${hit.startTime.slice(0, 10)} tarihinde görüşülmüş — ${GLOBAL_ANSWERED_COOLDOWN_DAYS} gün kuralıyla aranmadı.`);
+        continue;
+      }
     }
 
     // Yukarıdaki await'ler sırasında (ret listesi / tekrar arama kontrolü) aynı
