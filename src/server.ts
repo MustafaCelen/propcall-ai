@@ -98,14 +98,15 @@ import {
   setUserAssistantName, setUserName, setUserRole, setUserMorningSummaryPhone, createPendingFonzipTopup, creditFonzipTopup,
   setUserMetaConfig, clearUserMetaConfig, getUserMetaConfig, getUserIdByMetaPageId,
   setUserWhatsappConfig, clearUserWhatsappConfig, getUserWhatsappConfig,
-  recordTermsAcceptance,
+  recordTermsAcceptance, getUserByEmail, recordSsoLogin,
 } from './users';
+import { createSupabaseVerifier, resolveSsoUser, sanitizeNextPath, SsoError, SsoDeps } from './sso';
 import {
   isFonzipConfigured, resolveFonzipUserId, createTopupDebt, generateTopupLink,
   getDebtAmount, getDebtDetails, verifyWebhookAuthToken, ensureWebhookRegistered,
   findPendingTopup, cleanupStalePendingTopups, healPaidPendingTopups,
 } from './fonzip';
-import { hashPassword, verifyPassword, login, logout, getSessionUser, requireUserAuth, requireAdmin, requireManager, CURRENT_TERMS_VERSION, cleanupExpiredSessions, getSessionIdFromRequest } from './auth';
+import { hashPassword, verifyPassword, login, logout, getSessionUser, requireUserAuth, requireAdmin, requireManager, CURRENT_TERMS_VERSION, cleanupExpiredSessions, getSessionIdFromRequest, createSessionForUser } from './auth';
 import krbRouter, { setKrbBroadcaster, renderSharedReport } from './krb/routes';
 import { canSeeCosts, stripCostFields } from './costVisibility';
 import { getFunnelReport, getTeamOverview, buildMorningSummaryText, runMorningSummaries } from './reports';
@@ -253,6 +254,65 @@ const perUserAiLimiter = rateLimit({
 app.post('/api/auth/login',  loginLimiter, loginEmailLimiter, login);
 app.post('/api/auth/logout', logout);
 app.get('/api/auth/session', getSessionUser);
+
+// ─── SSO (Karat üst uygulaması → Supabase access token → PropCall oturumu) ──
+// Saf doğrulama/çözümleme mantığı src/sso.ts'te; burada yalnızca Express bağlama.
+// SUPABASE_URL tanımlı değilse özellik kapalıdır (404). Ayrıntı: docs/SSO.md
+const SSO_SUPABASE_URL = process.env.SUPABASE_URL?.trim() || '';
+const SSO_ENABLED      = !!SSO_SUPABASE_URL;
+const SSO_ALLOWED_ORIGINS = (process.env.SSO_ALLOWED_ORIGINS || '').split(',').map(s => s.trim()).filter(Boolean);
+// Global app.use(cors()) credentials taşımaz; bu rota için yalnızca allowlist'teki
+// origin'lere credentials:true verilir (çerezin fetch ile yazılabilmesi için şart).
+const ssoCors = cors({
+  origin: (origin, cb) => cb(null, !!origin && SSO_ALLOWED_ORIGINS.includes(origin)),
+  credentials: true,
+  methods: ['POST', 'OPTIONS'],
+});
+const ssoDeps: SsoDeps | null = SSO_ENABLED ? {
+  verifyToken: createSupabaseVerifier(SSO_SUPABASE_URL, process.env.SUPABASE_JWT_SECRET),
+  getUserByEmail, getUserById, createUser, hashPassword, setUserRole, recordSsoLogin,
+  provisionNewUserDefaults: (userId, name) => provisionNewUserDefaults(userId, name),
+  autoProvision:  (process.env.SSO_AUTO_PROVISION ?? '1') !== '0',
+  trustRoleClaim: process.env.SSO_TRUST_ROLE_CLAIM === '1',
+} : null;
+if (SSO_ENABLED) {
+  console.log(`[SSO] Açık — issuer ${SSO_SUPABASE_URL}/auth/v1, origins: ${SSO_ALLOWED_ORIGINS.join(', ') || '(yok)'}, autoProvision=${ssoDeps!.autoProvision}, trustRoleClaim=${ssoDeps!.trustRoleClaim}`);
+}
+
+app.options('/api/auth/sso', ssoCors);
+app.post('/api/auth/sso', ssoCors, loginLimiter, async (req: Request, res: Response) => {
+  if (!ssoDeps) return res.status(404).json({ success: false, error: 'sso_disabled' });
+  try {
+    const { accessToken } = (req.body ?? {}) as { accessToken?: unknown };
+    const { user, created } = await resolveSsoUser(accessToken, ssoDeps);
+    await createSessionForUser(user.id, res);
+    return res.status(created ? 201 : 200).json({ success: true, data: { user, created } });
+  } catch (err) {
+    if (err instanceof SsoError) return res.status(err.status).json({ success: false, error: err.code, message: err.message });
+    console.error('[SSO] Giriş hatası:', err);
+    return res.status(500).json({ success: false, error: 'Sunucu hatası' });
+  }
+});
+
+// Tarayıcı yönlendirmesi: Karat kullanıcıyı https://propcall.../sso?token=...&next=/ adresine
+// gönderir; çerez set edilip next'e 302 yapılır. next yalnızca göreli yol olabilir.
+// Hata durumunda /login'e sso_error koduyla yönlendirilir. Terms kapısı (CURRENT_TERMS_VERSION)
+// normal girişteki gibi çalışır — index.html ilk /api/* çağrısında 403 terms_not_accepted alır
+// ve onay modalını açar.
+app.get('/sso', loginLimiter, async (req: Request, res: Response) => {
+  if (!ssoDeps) return res.status(404).type('text').send('SSO kapalı');
+  const next = sanitizeNextPath(req.query.next);
+  res.set('Cache-Control', 'no-store');
+  try {
+    const { user } = await resolveSsoUser(req.query.token, ssoDeps);
+    await createSessionForUser(user.id, res);
+    return res.redirect(302, next);
+  } catch (err) {
+    const code = err instanceof SsoError ? err.code : 'server_error';
+    if (!(err instanceof SsoError)) console.error('[SSO] Yönlendirme hatası:', err);
+    return res.redirect(302, `/login?sso_error=${encodeURIComponent(code)}&next=${encodeURIComponent(next)}`);
+  }
+});
 
 // Danışman, aradığı/mesaj attığı numaraların İYS/KVKK uygunluğundan kendisinin
 // sorumlu olduğunu kabul eder — requireUserAuth bu onay CURRENT_TERMS_VERSION'la

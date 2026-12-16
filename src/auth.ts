@@ -71,6 +71,27 @@ export function getSessionIdFromRequest(req: Request): string | undefined {
   return typeof sid === 'string' && sid ? sid : undefined;
 }
 
+// Oturum satırını yazar, last_login_at'i günceller ve oturum çerezini set eder.
+// Hem şifreli giriş (login) hem SSO (server.ts /api/auth/sso, /sso) aynı mekanizmayı
+// kullanır — çerez adı/süresi/bayrakları tek yerde kalsın.
+export async function createSessionForUser(userId: string, res: Response): Promise<void> {
+  const sid       = newSessionId();
+  const expiresAt = new Date(Date.now() + SESSION_TTL_MS);
+  await pool.query('INSERT INTO user_sessions (id, user_id, expires_at) VALUES ($1, $2, $3)', [sid, userId, expiresAt]);
+  await touchLastLogin(userId);
+
+  res.cookie(COOKIE_NAME, sid, {
+    httpOnly: true,
+    sameSite: 'lax',
+    // Production (Railway) her zaman HTTPS — oturum çerezinin düz HTTP üzerinden
+    // gönderilmesine izin vermeye gerek yok. Yerel geliştirme http://localhost
+    // üzerinden çalıştığı için orada kapalı bırakılır, aksi halde hiç giriş yapılamaz.
+    secure: process.env.NODE_ENV === 'production',
+    path: '/',
+    maxAge: SESSION_TTL_MS,
+  });
+}
+
 export async function login(req: Request, res: Response): Promise<void> {
   try {
     const { email, password } = req.body as { email?: unknown; password?: unknown };
@@ -93,21 +114,7 @@ export async function login(req: Request, res: Response): Promise<void> {
       return;
     }
 
-    const sid       = newSessionId();
-    const expiresAt = new Date(Date.now() + SESSION_TTL_MS);
-    await pool.query('INSERT INTO user_sessions (id, user_id, expires_at) VALUES ($1, $2, $3)', [sid, record.id, expiresAt]);
-    await touchLastLogin(record.id);
-
-    res.cookie(COOKIE_NAME, sid, {
-      httpOnly: true,
-      sameSite: 'lax',
-      // Production (Railway) her zaman HTTPS — oturum çerezinin düz HTTP üzerinden
-      // gönderilmesine izin vermeye gerek yok. Yerel geliştirme http://localhost
-      // üzerinden çalıştığı için orada kapalı bırakılır, aksi halde hiç giriş yapılamaz.
-      secure: process.env.NODE_ENV === 'production',
-      path: '/',
-      maxAge: SESSION_TTL_MS,
-    });
+    await createSessionForUser(record.id, res);
 
     res.json({ success: true, data: await getUserById(record.id) });
   } catch (err) {

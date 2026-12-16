@@ -164,6 +164,15 @@ export async function touchLastLogin(id: string): Promise<void> {
   await pool.query(`UPDATE users SET last_login_at = NOW() WHERE id = $1`, [id]);
 }
 
+// SSO girişi: Supabase kullanıcı id'sini (sub) ve son SSO giriş zamanını kaydeder.
+// subject null ise mevcut değer korunur (COALESCE).
+export async function recordSsoLogin(id: string, subject: string | null): Promise<void> {
+  await pool.query(
+    `UPDATE users SET sso_subject = COALESCE($2, sso_subject), sso_last_login_at = NOW() WHERE id = $1`,
+    [id, subject],
+  );
+}
+
 // Danışman, aradığı/mesaj attığı numaraların İYS/KVKK uygunluğundan kendisinin
 // sorumlu olduğunu kabul ettiğinde çağrılır (bkz. auth.ts CURRENT_TERMS_VERSION,
 // server.ts /api/terms/accept). IP + zaman, "kabul etti" iddiasına karşı kanıt.

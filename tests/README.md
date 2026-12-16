@@ -66,6 +66,19 @@ Motor iç durumuna `src/campaign.ts` → `__engineTestHooks` ile erişir; üreti
 kullanmaz. Playwright suite ile aynı anda ÇALIŞTIRMAYIN (aynı test kullanıcısının "en son
 kampanyası" değişir, UI spec'leri yanlış kampanyayı görür).
 
+## SSO birim testleri — `tests/sso/` (ağ ve DB YOK)
+
+Karat → Supabase jetonu → PropCall oturumu akışının saf mantığı (`src/sso.ts`:
+jeton doğrulama sonucu → kullanıcı bulma/otomatik açma/rol claim'i, `next`
+yolu temizleme) sahte bağımlılıklarla `node:test` üzerinden sürülür. Staging'de
+`SUPABASE_URL` tanımlı olmadığında rotalar 404 döndüğü için Playwright'ta test edilmez.
+
+```bash
+npm run test:sso      # tsc && node --test tests/sso/sso.test.js
+```
+
+Ayrıntı: `docs/SSO.md`.
+
 ## Arayüz (tarayıcı) testleri — `ui-*.spec.ts`
 
 API testlerinden farklı olarak bunlar gerçek tarayıcıyı sürer: dosya seçer, form

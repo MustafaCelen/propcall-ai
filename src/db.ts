@@ -91,6 +91,12 @@ export async function initDb(): Promise<void> {
     ALTER TABLE users ADD COLUMN IF NOT EXISTS terms_accepted_at TIMESTAMPTZ;
     ALTER TABLE users ADD COLUMN IF NOT EXISTS terms_accepted_ip TEXT;
 
+    -- SSO (Karat üst uygulaması, Supabase Auth): sso_subject = Supabase kullanıcı id'si (sub
+    -- claim), sso_last_login_at = son SSO girişi. E-posta eşleşmesi birincil anahtar olmaya
+    -- devam eder; bu sütunlar izleme/denetim içindir (bkz. src/sso.ts, docs/SSO.md).
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS sso_subject TEXT;
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS sso_last_login_at TIMESTAMPTZ;
+
     -- Global "beni bir daha aramayın" ret listesi — İYS ret-listesi mantığıyla aynı
     -- ilke: bir numara bir danışmana bunu söylediğinde ŞİRKET ÇAPINDA hiçbir danışman
     -- o numarayı bir daha arayamaz (bkz. src/dncList.ts, campaign.ts fillQueue +
