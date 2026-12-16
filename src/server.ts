@@ -64,8 +64,7 @@ import {
   appendTranscript, stripAudioTags, updateCosts, saveCallSummary, getCallOwnerUserId, getCallCountsByPhone,
   endedReasonToStatus, getStats, exportCSV, getCampaignStats, reconcileStaleCalls, getAdminUserComparison, getDataHealth,
   getCallsForScenario, assertDateParam,
-  findRecentAnsweredCallAnyUser, answeredCooldownStartIso, answeredCooldownReason, GLOBAL_ANSWERED_COOLDOWN_DAYS,
-  findRecentDialedCallAnyUser, dialedCooldownStartIso, dialedCooldownReason, GLOBAL_DIALED_COOLDOWN_DAYS,
+  GLOBAL_DIALED_COOLDOWN_DAYS,
 } from './calls';
 import { getOverlapReport } from './overlap';
 import { VapiCallRequest, VapiWebhookPayload, VapiCostItem, CallFilters, CallRecord, CallCosts, LEAD_STAGES, LOST_REASONS, normalizeLeadStage, isKnownLeadStage, Lead, CustomerInfo, ScenarioVoiceModel, SCENARIO_VOICE_MODELS, ScenarioVoiceTuning, VOICE_TUNING_LIMITS, DEFAULT_VOICE_TUNING } from './types';
@@ -813,17 +812,9 @@ app.post('/api/call', requireUserAuth, async (req: Request, res: Response) => {
       return res.status(403).json({ success: false, error: 'Bu numara ret listesinde — daha önce "bir daha aramayın" talebinde bulunmuş, aranamaz.' });
     }
 
-    // Sistem geneli görüşme soğuması — kampanya motoruyla aynı kural (bkz. campaign.ts
-    // fillQueueInner): telefonu açmış kişi, hangi danışman aramış olsun, 30 gün aranmaz.
-    if (GLOBAL_ANSWERED_COOLDOWN_DAYS > 0) {
-      const hit = await findRecentAnsweredCallAnyUser(customer.phone, answeredCooldownStartIso());
-      if (hit) return res.status(409).json({ success: false, error: answeredCooldownReason(hit, req.userId!) });
-    }
-    // Sistem geneli çevrilme soğuması — aranmış numara 7 gün başka listeden/elle aranmaz.
-    if (GLOBAL_DIALED_COOLDOWN_DAYS > 0) {
-      const hit = await findRecentDialedCallAnyUser(customer.phone, dialedCooldownStartIso());
-      if (hit) return res.status(409).json({ success: false, error: dialedCooldownReason(hit, req.userId!) });
-    }
+    // Sistem geneli soğuma kuralları (30 gün görüşülmüş / 7 gün aranmış) YALNIZ toplu
+    // aramada uygulanır (campaign.ts fillQueueInner). Tekli arama danışmanın bilinçli
+    // kararıdır (Mustafa, 2026-12-16): burada kontrol yok, yalnız ret listesi.
 
     const balance = await getUserBalance(req.userId!);
     if (balance < CALL_MINUTE_RATE_TRY) {

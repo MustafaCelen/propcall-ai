@@ -218,7 +218,7 @@ async function loadOverlap() {
     const j = await r.json();
     if (!j.success) throw new Error(j.error);
     const d = j.data;
-    $('overlapRules').innerHTML = 'Aktif kurallar: telefonu açan kişi <strong>' + d.rules.answeredDays + ' gün</strong>, aranmış (açılmasa bile) numara <strong>' + d.rules.dialedDays + ' gün</strong> boyunca başka bir listeden aranmaz — hangi danışman aramış olursa olsun. Aynı kampanyanın kendi otomatik tekrarları hariç. Aşağıdaki sayılar son ' + d.days + ' günün çevrilen aramaları ve şu anki aktif listeler üzerinden hesaplanır.';
+    $('overlapRules').innerHTML = 'Aktif kurallar: telefonu açan kişi <strong>' + d.rules.answeredDays + ' gün</strong>, aranmış (açılmasa bile) numara <strong>' + d.rules.dialedDays + ' gün</strong> boyunca başka bir listeden aranmaz — hangi danışman aramış olursa olsun. Yalnız toplu aramada geçerli; tekli aramada uygulanmaz. Aynı kampanyanın kendi otomatik tekrarları hariç. Aşağıdaki sayılar son ' + d.days + ' günün çevrilen aramaları ve şu anki aktif listeler üzerinden hesaplanır.';
     const s = d.summary;
     $('overlapSummary').innerHTML =
       tile('Arama', s.dials) + tile('Farklı numara', s.phones) +

@@ -374,6 +374,15 @@ export const GLOBAL_DIALED_COOLDOWN_DAYS = (() => {
   return Number.isFinite(n) && n >= 0 ? n : 7;
 })();
 
+// Soğuma kurallarından MUAF numaralar (test/şahsi hatlar): COOLDOWN_EXEMPT_PHONES env,
+// virgülle ayrılmış. Ret listesi (DNC) bundan etkilenmez.
+const COOLDOWN_EXEMPT = new Set<string>(
+  (process.env.COOLDOWN_EXEMPT_PHONES || '').split(',').map(s => s.trim()).filter(Boolean).flatMap(phoneVariants),
+);
+export function isCooldownExempt(phone: string): boolean {
+  return phoneVariants(phone).some(v => COOLDOWN_EXEMPT.has(v));
+}
+
 export function dialedCooldownStartIso(now = new Date()): string {
   return new Date(now.getTime() - GLOBAL_DIALED_COOLDOWN_DAYS * 86_400_000).toISOString();
 }

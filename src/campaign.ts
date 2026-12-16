@@ -20,6 +20,7 @@ import {
   getBestCallsByPhoneForCampaign, findRecentCallForPhone, BestCallInfo,
   findRecentAnsweredCallAnyUser, answeredCooldownStartIso, answeredCooldownReason, GLOBAL_ANSWERED_COOLDOWN_DAYS,
   findRecentDialedCallAnyUser, dialedCooldownStartIso, dialedCooldownReason, GLOBAL_DIALED_COOLDOWN_DAYS,
+  isCooldownExempt,
 } from './calls';
 import { getScenario } from './scenarios';
 import { pickOpeningVariant, buildCallPrompt, nameVariableValues, resolveWaitForGreeting, customerSpokenName } from './opening';
@@ -1598,7 +1599,9 @@ async function fillQueueInner(entry: CampaignEngineEntry): Promise<void> {
     // içinde HERHANGİ bir danışman gerçekten konuşmuşsa (telefon açılmış) aranmaz.
     // Danışmanın kendi penceresinden (yukarıdaki kontrol, 1-90 gün) bağımsız bir taban;
     // yalnızca cevaplanan aramalar sayılır, ulaşılamayan kişi bu kurala takılmaz.
-    if (GLOBAL_ANSWERED_COOLDOWN_DAYS > 0 && !DUPLICATE_PROTECTION_DISABLED) {
+    // Her iki sistem geneli kural da yalnız toplu aramada; COOLDOWN_EXEMPT_PHONES muaf.
+    const cooldownApplies = !DUPLICATE_PROTECTION_DISABLED && !isCooldownExempt(c.phone);
+    if (GLOBAL_ANSWERED_COOLDOWN_DAYS > 0 && cooldownApplies) {
       const hit = await findRecentAnsweredCallAnyUser(c.phone, answeredCooldownStartIso());
       if (hit) {
         c.status     = 'başarısız';
@@ -1614,7 +1617,7 @@ async function fillQueueInner(entry: CampaignEngineEntry): Promise<void> {
     // içinde HERHANGİ bir danışmanın BAŞKA bir listesinden çevrilmişse (açılmamış olsa
     // bile) aranmaz. Bu kampanyanın kendi tekrarları hariç (excludeCampaignId) — aksi
     // halde "cevapsız → 2 saat sonra tekrar" kuralı kendi kendini engellerdi.
-    if (GLOBAL_DIALED_COOLDOWN_DAYS > 0 && !DUPLICATE_PROTECTION_DISABLED) {
+    if (GLOBAL_DIALED_COOLDOWN_DAYS > 0 && cooldownApplies) {
       const hit = await findRecentDialedCallAnyUser(c.phone, dialedCooldownStartIso(), entry.id);
       if (hit) {
         c.status     = 'başarısız';
