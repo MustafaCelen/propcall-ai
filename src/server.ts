@@ -65,8 +65,10 @@ import {
   endedReasonToStatus, getStats, exportCSV, getCampaignStats, reconcileStaleCalls, getAdminUserComparison, getDataHealth,
   getCallsForScenario, assertDateParam,
   findRecentAnsweredCallAnyUser, answeredCooldownStartIso, answeredCooldownReason, GLOBAL_ANSWERED_COOLDOWN_DAYS,
+  findRecentDialedCallAnyUser, dialedCooldownStartIso, dialedCooldownReason, GLOBAL_DIALED_COOLDOWN_DAYS,
 } from './calls';
-import { VapiCallRequest, VapiWebhookPayload, VapiCostItem, CallFilters, CallRecord, CallCosts, LEAD_STAGES, LOST_REASONS, normalizeLeadStage, isKnownLeadStage, Lead, CustomerInfo, ScenarioVoiceModel, SCENARIO_VOICE_MODELS } from './types';
+import { getOverlapReport } from './overlap';
+import { VapiCallRequest, VapiWebhookPayload, VapiCostItem, CallFilters, CallRecord, CallCosts, LEAD_STAGES, LOST_REASONS, normalizeLeadStage, isKnownLeadStage, Lead, CustomerInfo, ScenarioVoiceModel, SCENARIO_VOICE_MODELS, ScenarioVoiceTuning, VOICE_TUNING_LIMITS, DEFAULT_VOICE_TUNING } from './types';
 import {
   initCampaignRunner, loadAllActiveCampaigns, getCampaignState, getCampaignStateOrLoad,
   campaignLoad, campaignStart, campaignResume, campaignPause, campaignTogglePause, campaignStop, campaignClear,
@@ -620,6 +622,16 @@ app.get('/api/admin/stats', requireAdmin, async (req: Request, res: Response) =>
   } catch (err) { return res.status(500).json({ success: false, error: toClientError(err) }); }
 });
 
+// Liste çakışması (overlap) izleme — sistem geneli soğuma kurallarının admin paneli
+// (bkz. src/overlap.ts). days: pencere (1–90), varsayılan çevrilme soğuması süresi.
+app.get('/api/admin/overlap', requireAdmin, async (req: Request, res: Response) => {
+  try {
+    const raw = parseInt(String(req.query.days ?? ''), 10);
+    const days = Number.isFinite(raw) ? Math.min(90, Math.max(1, raw)) : (GLOBAL_DIALED_COOLDOWN_DAYS || 7);
+    return res.json({ success: true, data: await getOverlapReport(days) });
+  } catch (err) { return res.status(500).json({ success: false, error: toClientError(err) }); }
+});
+
 // Yeni danışman oluşturulduğunda mümkün olan her yeri firma varsayılanıyla doldurur —
 // sadece telefon numarası danışmana özel kalır, o admin/danışman tarafından Ayarlarım'dan
 // elle atanır. Hiçbir DEFAULT_* env değişkeni tanımlı değilse (henüz kurulmamışsa) sessizce
@@ -807,6 +819,11 @@ app.post('/api/call', requireUserAuth, async (req: Request, res: Response) => {
       const hit = await findRecentAnsweredCallAnyUser(customer.phone, answeredCooldownStartIso());
       if (hit) return res.status(409).json({ success: false, error: answeredCooldownReason(hit, req.userId!) });
     }
+    // Sistem geneli çevrilme soğuması — aranmış numara 7 gün başka listeden/elle aranmaz.
+    if (GLOBAL_DIALED_COOLDOWN_DAYS > 0) {
+      const hit = await findRecentDialedCallAnyUser(customer.phone, dialedCooldownStartIso());
+      if (hit) return res.status(409).json({ success: false, error: dialedCooldownReason(hit, req.userId!) });
+    }
 
     const balance = await getUserBalance(req.userId!);
     if (balance < CALL_MINUTE_RATE_TRY) {
@@ -825,6 +842,7 @@ app.post('/api/call', requireUserAuth, async (req: Request, res: Response) => {
     const vapiCall = await createVapiCall(creds, customer, buildCallPrompt(scenario, opening), {
       agentName,
       voiceModel: scenario?.voiceModel,
+      voiceTuning: scenario?.voiceTuning,
       waitForGreeting: resolveWaitForGreeting(scenario, opening),
       variableOverrides: nameVariableValues(scenario, customerSpokenName(customer), agentName),
       maxDurationSeconds: affordable < configured ? affordable : undefined,
@@ -2388,6 +2406,31 @@ function parseScenarioVoiceModel(v: unknown): ScenarioVoiceModel | null | false 
   return (SCENARIO_VOICE_MODELS as readonly string[]).includes(String(v)) ? v as ScenarioVoiceModel : false;
 }
 
+// Senaryo ses ince ayarı: undefined → dokunma, null/'' → kaldır (asistan varsayılanı),
+// nesne → her alan sayı ve aralıkta olmalı (yoksa false → 400). Eksik alan varsayılanla dolar.
+function parseScenarioVoiceTuning(v: unknown): ScenarioVoiceTuning | null | undefined | false {
+  if (v === undefined) return undefined;
+  if (v === null || v === '') return null;
+  if (typeof v !== 'object') return false;
+  const o = v as Record<string, unknown>;
+  const out: Record<string, number> = {};
+  for (const k of Object.keys(VOICE_TUNING_LIMITS) as (keyof ScenarioVoiceTuning)[]) {
+    const raw = o[k];
+    if (raw === undefined || raw === null || raw === '') { out[k] = DEFAULT_VOICE_TUNING[k]; continue; }
+    const n = Number(raw);
+    const lim = VOICE_TUNING_LIMITS[k];
+    if (!Number.isFinite(n) || n < lim.min || n > lim.max) return false;
+    out[k] = Math.round(n * 100) / 100;
+  }
+  return out as unknown as ScenarioVoiceTuning;
+}
+
+// Varsayılan ses ince ayarı ve sınırları — senaryo formunun kaydırıcıları buradan beslenir
+// (istemcide sabit kopya tutulmaz, karar değişince tek yer).
+app.get('/api/scenarios/voice-tuning-defaults', requireUserAuth, (_req, res) => {
+  return res.json({ success: true, data: { defaults: DEFAULT_VOICE_TUNING, limits: VOICE_TUNING_LIMITS } });
+});
+
 app.get('/api/scenarios', requireUserAuth, async (req: Request, res) => {
   try { return res.json({ success: true, data: await getAllScenarios(req.userId!) }); }
   catch (err) { return res.status(500).json({ success: false, error: toClientError(err) }); }
@@ -2395,11 +2438,13 @@ app.get('/api/scenarios', requireUserAuth, async (req: Request, res) => {
 
 app.post('/api/scenarios', requireUserAuth, async (req: Request, res) => {
   try {
-    const { name, systemPrompt, voiceModel, openingVariants, useCustomerName, useAgentName, waitForGreeting } = req.body as { name: string; systemPrompt: string; voiceModel?: string; openingVariants?: unknown; useCustomerName?: unknown; useAgentName?: unknown; waitForGreeting?: unknown };
+    const { name, systemPrompt, voiceModel, voiceTuning, openingVariants, useCustomerName, useAgentName, waitForGreeting } = req.body as { name: string; systemPrompt: string; voiceModel?: string; voiceTuning?: unknown; openingVariants?: unknown; useCustomerName?: unknown; useAgentName?: unknown; waitForGreeting?: unknown };
     if (!name || !systemPrompt)
       return res.status(400).json({ success: false, error: 'Ad ve prompt zorunlu' });
     const vm = parseScenarioVoiceModel(voiceModel);
     if (vm === false) return res.status(400).json({ success: false, error: 'Geçersiz ses modeli' });
+    const vt = parseScenarioVoiceTuning(voiceTuning);
+    if (vt === false) return res.status(400).json({ success: false, error: 'Geçersiz ses ince ayarı (aralık dışı değer)' });
     const unknown = findUnsupportedVariables(systemPrompt);
     if (unknown.length) {
       return res.status(400).json({
@@ -2410,7 +2455,7 @@ app.post('/api/scenarios', requireUserAuth, async (req: Request, res) => {
     const ov = openingVariants === undefined ? undefined : parseOpeningVariants(openingVariants);
     if (ov && !ov.ok) return res.status(400).json({ success: false, error: ov.error });
     const created = await createScenario(req.userId!, name, systemPrompt, vm || undefined, ov?.variants,
-      { useCustomerName: useCustomerName === true, useAgentName: useAgentName === true });
+      { useCustomerName: useCustomerName === true, useAgentName: useAgentName === true }, vt || undefined);
     const data = waitForGreeting === true
       ? (await updateScenario(req.userId!, created.id, created.name, created.systemPrompt, undefined, undefined, undefined, true)) || created
       : created;
@@ -2420,9 +2465,11 @@ app.post('/api/scenarios', requireUserAuth, async (req: Request, res) => {
 
 app.put('/api/scenarios/:id', requireUserAuth, async (req: Request, res) => {
   try {
-    const { name, systemPrompt, voiceModel, openingVariants, useCustomerName, useAgentName, waitForGreeting } = req.body as { name: string; systemPrompt: string; voiceModel?: string | null; openingVariants?: unknown; useCustomerName?: unknown; useAgentName?: unknown; waitForGreeting?: unknown };
+    const { name, systemPrompt, voiceModel, voiceTuning, openingVariants, useCustomerName, useAgentName, waitForGreeting } = req.body as { name: string; systemPrompt: string; voiceModel?: string | null; voiceTuning?: unknown; openingVariants?: unknown; useCustomerName?: unknown; useAgentName?: unknown; waitForGreeting?: unknown };
     const vm = parseScenarioVoiceModel(voiceModel);
     if (vm === false) return res.status(400).json({ success: false, error: 'Geçersiz ses modeli' });
+    const vt = parseScenarioVoiceTuning(voiceTuning);
+    if (vt === false) return res.status(400).json({ success: false, error: 'Geçersiz ses ince ayarı (aralık dışı değer)' });
     const unknown = findUnsupportedVariables(systemPrompt || '');
     if (unknown.length) {
       return res.status(400).json({
@@ -2436,7 +2483,7 @@ app.put('/api/scenarios/:id', requireUserAuth, async (req: Request, res) => {
     const nameFlags = (useCustomerName === undefined && useAgentName === undefined) ? undefined
       : { useCustomerName: useCustomerName === true, useAgentName: useAgentName === true };
     const updated = await updateScenario(req.userId!, req.params.id, name, systemPrompt, voiceModel === undefined ? undefined : (vm || null), ov?.variants, nameFlags,
-      waitForGreeting === undefined ? undefined : waitForGreeting === true);
+      waitForGreeting === undefined ? undefined : waitForGreeting === true, vt);
     if (!updated) return res.status(404).json({ success: false, error: 'Senaryo bulunamadı' });
     return res.json({ success: true, data: updated });
   } catch (err) { return res.status(500).json({ success: false, error: toClientError(err) }); }

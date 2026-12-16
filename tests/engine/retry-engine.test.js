@@ -15,6 +15,9 @@
 //      bakılmadan hemen çevrilir ve kural yeniden işler (tekrar 'tekrar-planlandı').
 //   6. Sistem geneli 30 gün soğuması: başka danışmanın görüştüğü numara atlanır
 //      (skipKind 'duplicate', sebep "başka bir danışman"), öteki hesabın özeti sızmaz.
+//   7. Sistem geneli 7 gün çevrilme soğuması: başka danışmanın 3 gün önce ÇEVİRDİĞİ
+//      (açılmamış, no-answer) numara da atlanır; aynı kampanyanın kendi tekrarları
+//      (noAns/busy/sip yeniden çevrilir) bu kurala TAKILMAZ.
 'use strict';
 
 const DIST = process.env.PROPCALL_DIST || '/app/dist/';
@@ -75,7 +78,7 @@ const lastCallId = p => { const d = dialedFor(p); return d[d.length - 1] && d[d.
 async function ended(p, status, reason, duration = 0) { await campaign.onCampaignCallEnded(lastCallId(p), status, duration, reason); }
 function forceDue(p) { const c = byPhone(p); c.nextRetryAt = new Date(Date.now() - 60000).toISOString(); }
 
-const P = { noAns: '+905000000101', busy: '+905000000102', sip: '+905000000103', cool: '+905000000104', ok: '+905000000105' };
+const P = { noAns: '+905000000101', busy: '+905000000102', sip: '+905000000103', cool: '+905000000104', ok: '+905000000105', dialed: '+905000000106' };
 
 (async () => {
   const uat = await users.getUserByEmail(process.env.ENGINE_TEST_EMAIL || 'uat@propcall.local');
@@ -91,6 +94,12 @@ const P = { noAns: '+905000000101', busy: '+905000000102', sip: '+905000000103',
     `INSERT INTO calls (vapi_call_id, data, start_time, status, user_id, is_practice)
      VALUES ('fake_cool_seed', $1, NOW() - INTERVAL '5 days', 'completed', $2, false)`,
     [JSON.stringify({ customerPhone: P.cool, customerName: 'Soğuma Seed', summary: { ozet: 'GİZLİ ÖZET', randevu_alindi: false } }), other.id],
+  );
+  // 7 — çevrilme soğuması: başka danışman 3 gün önce P.dialed'ı başka kampanyadan ÇEVİRMİŞ, açılmamış
+  await pool.query(
+    `INSERT INTO calls (vapi_call_id, data, start_time, status, user_id, is_practice)
+     VALUES ('fake_dialed_seed', $1, NOW() - INTERVAL '3 days', 'no-answer', $2, false)`,
+    [JSON.stringify({ customerPhone: P.dialed, customerName: 'Çevrilme Seed', campaignId: 'camp_other_seed' }), other.id],
   );
 
   console.log('\n[1] Kampanya yükle + başlat (sahte Vapi)');
@@ -121,6 +130,10 @@ const P = { noAns: '+905000000101', busy: '+905000000102', sip: '+905000000103',
   check(/başka bir danışman/.test(cool.skipReason || '') && /30 gün/.test(cool.skipReason || ''), 'soğuma sebebi: "başka bir danışman … 30 gün"');
   check(!cool.result, 'soğuma: öteki hesabın görüşme özeti sızmadı');
   check(dialedFor(P.cool).length === 0, 'soğuma: numara hiç çevrilmedi');
+  const dl = byPhone(P.dialed);
+  check(dl.status === 'başarısız' && dl.skipKind === 'duplicate', 'çevrilme soğuması: başka danışmanın 3 gün önce çevirdiği (açılmamış) numara atlandı');
+  check(/başka bir danışman/.test(dl.skipReason || '') && /7 gün/.test(dl.skipReason || '') && /aranmış/.test(dl.skipReason || ''), 'çevrilme soğuması sebebi: "başka bir danışman … aranmış … 7 gün"');
+  check(dialedFor(P.dialed).length === 0, 'çevrilme soğuması: numara hiç çevrilmedi');
 
   console.log('\n[2] Sonuçlar → sonuca göre bekleme');
   await ended(P.noAns, 'no-answer', 'customer-did-not-answer');

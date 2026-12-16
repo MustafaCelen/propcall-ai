@@ -1009,6 +1009,14 @@ table.adm-table th.adm-num,table.adm-table td.adm-num{text-align:right;font-fami
 .adm-mini-btn:hover{border-color:var(--border-a);color:var(--tx)}
 .adm-mini-btn.danger:hover{border-color:var(--red);color:var(--red)}
 .adm-table-empty{padding:24px;text-align:center;color:var(--txm);font-size:13px}
+/* Liste çakışması (overlap) paneli */
+.ov-tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}
+.ov-tile{padding:10px 12px;border:1px solid var(--border);border-radius:8px;background:var(--s1,transparent)}
+.ov-tile.warn{border-color:var(--warning,#d97706)}
+.ov-tile-val{font-size:20px;font-weight:700;font-variant-numeric:tabular-nums;color:var(--tx)}
+.ov-tile.warn .ov-tile-val{color:var(--warning,#d97706)}
+.ov-tile-label{font-size:11px;color:var(--txm);margin-top:2px}
+table.adm-table td.ov-warn{color:var(--warning,#d97706);font-weight:600}
 .adm-balance{font-family:'JetBrains Mono',monospace}
 
 /* login page — reuses .adm-header/.adm-logo/.adm-title/.adm-sub/.adm-card */
@@ -1468,6 +1476,17 @@ table.adm-table td:first-child{white-space:normal;overflow-wrap:anywhere;min-wid
 .sc-name-flags{display:flex;flex-direction:column;gap:6px;margin-top:4px}
 .sc-name-flags label{display:flex;align-items:center;gap:7px;font-size:12.5px;font-weight:500;color:var(--tx);text-transform:none;letter-spacing:0;cursor:pointer;margin:0;flex-wrap:wrap}
 .sc-name-flags .camp-help{margin:0;max-width:none}
+
+/* ── Senaryo ses ince ayarı ── */
+.vt-grid{display:flex;flex-direction:column;gap:8px;margin-top:8px;padding:10px 12px;border:1px solid var(--border);border-radius:8px;background:var(--s1,transparent)}
+.vt-grid.vt-off{opacity:.5;pointer-events:none}
+.vt-row{display:grid;grid-template-columns:76px 1fr 44px;gap:6px 10px;align-items:center}
+.vt-name{font-size:12.5px;font-weight:600;color:var(--tx)}
+.vt-row input[type=range]{width:100%;margin:0}
+.vt-val{font-size:12px;font-variant-numeric:tabular-nums;color:var(--txm);text-align:right}
+.vt-help{grid-column:2/4;font-size:11px;color:var(--txm)}
+.vt-actions{display:flex;justify-content:flex-end}
+@media(max-width:520px){.vt-row{grid-template-columns:64px 1fr 40px}}
 
 /* ── Açılış varyantları (A/B) ── */
 .ov-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}

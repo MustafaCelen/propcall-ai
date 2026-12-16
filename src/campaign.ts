@@ -19,6 +19,7 @@ import {
   readCall, createCall, callStatusToTurkish,
   getBestCallsByPhoneForCampaign, findRecentCallForPhone, BestCallInfo,
   findRecentAnsweredCallAnyUser, answeredCooldownStartIso, answeredCooldownReason, GLOBAL_ANSWERED_COOLDOWN_DAYS,
+  findRecentDialedCallAnyUser, dialedCooldownStartIso, dialedCooldownReason, GLOBAL_DIALED_COOLDOWN_DAYS,
 } from './calls';
 import { getScenario } from './scenarios';
 import { pickOpeningVariant, buildCallPrompt, nameVariableValues, resolveWaitForGreeting, customerSpokenName } from './opening';
@@ -1609,6 +1610,22 @@ async function fillQueueInner(entry: CampaignEngineEntry): Promise<void> {
       }
     }
 
+    // Sistem geneli çevrilme soğuması: bu numara son GLOBAL_DIALED_COOLDOWN_DAYS gün
+    // içinde HERHANGİ bir danışmanın BAŞKA bir listesinden çevrilmişse (açılmamış olsa
+    // bile) aranmaz. Bu kampanyanın kendi tekrarları hariç (excludeCampaignId) — aksi
+    // halde "cevapsız → 2 saat sonra tekrar" kuralı kendi kendini engellerdi.
+    if (GLOBAL_DIALED_COOLDOWN_DAYS > 0 && !DUPLICATE_PROTECTION_DISABLED) {
+      const hit = await findRecentDialedCallAnyUser(c.phone, dialedCooldownStartIso(), entry.id);
+      if (hit) {
+        c.status     = 'başarısız';
+        c.skipReason = dialedCooldownReason(hit, entry.userId);
+        c.skipKind   = 'duplicate';
+        reconciledAny = true;
+        console.log(`[Campaign] Çevrilme soğuması: "${c.name}" ${hit.userId === entry.userId ? 'aynı' : 'başka'} hesabın başka listesinden ${hit.startTime.slice(0, 10)} tarihinde aranmış — ${GLOBAL_DIALED_COOLDOWN_DAYS} gün kuralıyla aranmadı.`);
+        continue;
+      }
+    }
+
     // Yukarıdaki await'ler sırasında (ret listesi / tekrar arama kontrolü) aynı
     // hesaptaki başka bir kampanyanın fillQueue'su paralel slot açmış olabilir
     // (tickAll kampanyaları paralel işler). Aramayı göndermeden hemen önce hesap
@@ -1693,6 +1710,7 @@ async function callContact(entry: CampaignEngineEntry, idx: number): Promise<voi
     const vapiCall = await createVapiCall(creds, customer, buildCallPrompt(scenario, opening), {
       agentName,
       voiceModel: scenario?.voiceModel,
+      voiceTuning: scenario?.voiceTuning,
       waitForGreeting: resolveWaitForGreeting(scenario, opening),
       variableOverrides: nameVariableValues(scenario, customerSpokenName(customer), agentName),
       maxDurationSeconds,

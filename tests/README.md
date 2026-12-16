@@ -51,7 +51,8 @@ ayarından bağımsız olarak otomatik tetiklenme riskini sıfırlar.
 ## Motor testi — `tests/engine/` (gerçek arama YOK)
 
 Kampanya motorunun tekrar arama kuralları (sonuca göre bekleme, günlük tavan, toplam
-deneme, "Yeniden çalıştır" sayaç sıfırlama, 30 gün sistem geneli soğuma) **staging
+deneme, "Yeniden çalıştır" sayaç sıfırlama, 30 gün "görüşülmüş" ve 7 gün "aranmış" sistem
+geneli soğumaları — kampanyanın kendi tekrarlarının 7 gün kuralına takılmadığı dahil) **staging
 konteynerinin içinde**, derlenmiş `/app/dist` motoru ve gerçek staging Postgres'i ile
 uçtan uca sürülür. Vapi katmanı o süreçte sahteyle değiştirilir (`createVapiCall` sahte
 id döner), bu yüzden telefon hiç çalmaz. Test kendi kampanyasını ve sahte arama

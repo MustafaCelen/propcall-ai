@@ -4293,6 +4293,7 @@ function initScenarios() {
   $('scenarioModalClose').addEventListener('click', closeScenarioModal);
   $('scenarioModalOverlay').addEventListener('click', closeScenarioModal);
   $('btnScenarioSave').addEventListener('click', saveScenario);
+  initVoiceTuningForm();
   $('btnScenarioCancel').addEventListener('click', () => {
     $('scenarioForm').style.display = 'none';
     $('scenarioEditId').value = '';
@@ -4631,6 +4632,7 @@ function renderScenarioList() {
       '<div class="sc-item" data-id="' + s.id + '">' +
         '<div class="sc-item-name">' + esc(s.name) +
           (s.voiceModel === 'eleven_v4_turbo' ? ' <span class="sc-voice-badge" title="Bu senaryo ElevenLabs v4 Turbo ile seslendirilir">🔊 v4 Turbo</span>' : '') +
+          (s.voiceTuning ? ' <span class="sc-voice-badge" title="Bu senaryonun kendi ses ince ayarı var">🎚 özel ses</span>' : '') +
           ((s.openingVariants || []).some(v => v.enabled) ? ' <span class="sc-ab-badge" title="Açılış A/B testi aktif">A/B ' + (s.openingVariants || []).filter(v => v.enabled).length + '</span>' : '') +
         '</div>' +
         '<div class="sc-item-actions">' +
@@ -4654,6 +4656,7 @@ function showNewScenarioForm() {
   $('scenarioName').value   = '';
   $('scenarioPrompt').value = '';
   $('scenarioVoiceModel').value = '';
+  setVoiceTuningForm(null);
   $('scenarioUseCustomerName').checked = false;
   $('scenarioUseAgentName').checked = false;
   $('scenarioWaitForGreeting').checked = false;
@@ -4671,6 +4674,7 @@ function showEditScenarioForm(id) {
   $('scenarioName').value   = s.name;
   $('scenarioPrompt').value = s.systemPrompt;
   $('scenarioVoiceModel').value = s.voiceModel || '';
+  setVoiceTuningForm(s.voiceTuning || null);
   $('scenarioUseCustomerName').checked = s.useCustomerName === true;
   $('scenarioUseAgentName').checked = s.useAgentName === true;
   $('scenarioWaitForGreeting').checked = s.waitForGreeting === true;
@@ -4679,6 +4683,56 @@ function showEditScenarioForm(id) {
   loadOpeningStats(s.id);
   $('scenarioForm').style.display = 'block';
   $('scenarioName').focus();
+}
+
+// ─── Ses ince ayarı (senaryo formu) ─────────────────────────────────────────
+// Varsayılanlar sunucudan gelir (/api/scenarios/voice-tuning-defaults) — karar
+// değişince istemcide sabit kalmasın. Kutu kapalıyken null gönderilir (asistan ayarı).
+let VT_DEFAULTS = { stability: 0.35, similarityBoost: 0.75, style: 0.5, speed: 0.95 };
+const VT_INPUTS = { stability: 'vtStability', style: 'vtStyle', speed: 'vtSpeed', similarityBoost: 'vtSimilarity' };
+
+async function loadVoiceTuningDefaults() {
+  try {
+    const r = await fetch('/api/scenarios/voice-tuning-defaults');
+    const j = await r.json();
+    if (j.success && j.data && j.data.defaults) VT_DEFAULTS = j.data.defaults;
+  } catch (_) { /* yerleşik varsayılan kalır */ }
+}
+
+function vtRefreshLabels() {
+  Object.keys(VT_INPUTS).forEach(k => {
+    const el = $(VT_INPUTS[k]); if (!el) return;
+    $(VT_INPUTS[k] + 'Val').textContent = Number(el.value).toFixed(2);
+  });
+}
+
+function setVoiceTuningForm(tuning) {
+  const on = !!tuning;
+  $('scenarioVoiceTuningOn').checked = on;
+  const vals = Object.assign({}, VT_DEFAULTS, tuning || {});
+  Object.keys(VT_INPUTS).forEach(k => { const el = $(VT_INPUTS[k]); if (el) el.value = vals[k]; });
+  $('vtGrid').classList.toggle('vt-off', !on);
+  vtRefreshLabels();
+}
+
+function readVoiceTuningForm() {
+  if (!$('scenarioVoiceTuningOn').checked) return null;
+  const out = {};
+  Object.keys(VT_INPUTS).forEach(k => { out[k] = Number($(VT_INPUTS[k]).value); });
+  return out;
+}
+
+function initVoiceTuningForm() {
+  if (!$('vtGrid')) return;
+  $('scenarioVoiceTuningOn').addEventListener('change', e => {
+    $('vtGrid').classList.toggle('vt-off', !e.target.checked);
+  });
+  Object.keys(VT_INPUTS).forEach(k => $(VT_INPUTS[k]).addEventListener('input', vtRefreshLabels));
+  $('btnVtReset').addEventListener('click', () => {
+    Object.keys(VT_INPUTS).forEach(k => { $(VT_INPUTS[k]).value = VT_DEFAULTS[k]; });
+    vtRefreshLabels();
+  });
+  loadVoiceTuningDefaults().then(() => { if (!$('scenarioVoiceTuningOn').checked) setVoiceTuningForm(null); });
 }
 
 // ─── Açılış varyantları (A/B) — form içi taslak ───────────────────────────
@@ -4774,6 +4828,7 @@ async function saveScenario() {
   const name   = $('scenarioName').value.trim();
   const prompt = $('scenarioPrompt').value.trim();
   const voiceModel = $('scenarioVoiceModel').value || null;
+  const voiceTuning = readVoiceTuningForm();
   if (!name || !prompt) { toast('Ad ve prompt zorunlu', 'error'); return; }
   const openingVariants = ovDraft.map(v => ({ ...v, label: (v.label || '').trim(), text: (v.text || '').trim() }));
   if (openingVariants.some(v => !v.text)) { toast('Boş açılış varyantı var — metni girin veya silin', 'error'); return; }
@@ -4785,7 +4840,7 @@ async function saveScenario() {
       method,
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        name, systemPrompt: prompt, voiceModel, openingVariants,
+        name, systemPrompt: prompt, voiceModel, voiceTuning, openingVariants,
         useCustomerName: $('scenarioUseCustomerName').checked,
         useAgentName: $('scenarioUseAgentName').checked,
         waitForGreeting: $('scenarioWaitForGreeting').checked,

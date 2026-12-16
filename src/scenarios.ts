@@ -1,5 +1,5 @@
 import pool from './db';
-import { Scenario, ScenarioVoiceModel, OpeningVariant } from './types';
+import { Scenario, ScenarioVoiceModel, ScenarioVoiceTuning, OpeningVariant } from './types';
 import { COMPANY_INFO_BLOCK } from './opening';
 
 // Her yeni danışman hesabında otomatik oluşturulan varsayılan senaryo. İsimsiz yazılır:
@@ -143,12 +143,14 @@ export async function createScenario(
   userId: string, name: string, systemPrompt: string, voiceModel?: ScenarioVoiceModel,
   openingVariants?: OpeningVariant[],
   nameFlags?: { useCustomerName: boolean; useAgentName: boolean },
+  voiceTuning?: ScenarioVoiceTuning,
 ): Promise<Scenario> {
   const scenario: Scenario = {
     id:           `sc_${Date.now()}`,
     name:         name.trim(),
     systemPrompt: ensureDncHandling(systemPrompt),
     ...(voiceModel ? { voiceModel } : {}),
+    ...(voiceTuning ? { voiceTuning } : {}),
     ...(openingVariants?.length ? { openingVariants } : {}),
     ...(nameFlags?.useCustomerName ? { useCustomerName: true } : {}),
     ...(nameFlags?.useAgentName ? { useAgentName: true } : {}),
@@ -170,6 +172,7 @@ export async function updateScenario(
   openingVariants?: OpeningVariant[],
   nameFlags?: { useCustomerName: boolean; useAgentName: boolean },
   waitForGreeting?: boolean,
+  voiceTuning?: ScenarioVoiceTuning | null,
 ): Promise<Scenario | null> {
   const { rows } = await pool.query('SELECT data FROM scenarios WHERE id = $1 AND user_id = $2', [id, userId]);
   if (!rows[0]) return null;
@@ -194,6 +197,10 @@ export async function updateScenario(
   }
   if (waitForGreeting !== undefined) {
     if (waitForGreeting) updated.waitForGreeting = true; else delete updated.waitForGreeting;
+  }
+  // undefined = dokunma; null = asistan varsayılanına dön.
+  if (voiceTuning !== undefined) {
+    if (voiceTuning) updated.voiceTuning = voiceTuning; else delete updated.voiceTuning;
   }
   await pool.query(
     'UPDATE scenarios SET data = $1 WHERE id = $2 AND user_id = $3',

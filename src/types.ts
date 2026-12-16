@@ -96,6 +96,25 @@ export interface Appointment {
 export type ScenarioVoiceModel = 'eleven_v3' | 'eleven_v4_turbo';
 export const SCENARIO_VOICE_MODELS: readonly ScenarioVoiceModel[] = ['eleven_v3', 'eleven_v4_turbo'];
 
+// Senaryo bazında ElevenLabs ses ince ayarı. Boş = asistanın kendi ayarı (yeni
+// asistanlarda DEFAULT_VOICE_TUNING). Dolu ise SADECE bu senaryoyla yapılan aramalarda
+// assistantOverrides.voice ile uygulanır; asistana dokunulmaz. v4 Turbo'da style/speed
+// yok (yalnız stability/similarityBoost gönderilir — bkz. vapi.ts buildScenarioVoiceOverride).
+export interface ScenarioVoiceTuning {
+  stability: number;        // 0–1: düşük = daha canlı/ifadeli, yüksek = daha düz/monoton
+  similarityBoost: number;  // 0–1: orijinal sese benzerlik
+  style: number;            // 0–1: vurgu/ifade abartısı (sadece v3)
+  speed: number;            // 0.7–1.2: konuşma hızı (sadece v3)
+}
+// Mustafa'nın kararı 2026-12-16 (Mehtap testleri): v3, canlı tonlama, hafif yavaş.
+export const DEFAULT_VOICE_TUNING: Readonly<ScenarioVoiceTuning> = { stability: 0.35, similarityBoost: 0.75, style: 0.5, speed: 0.95 };
+export const VOICE_TUNING_LIMITS = {
+  stability:       { min: 0,   max: 1 },
+  similarityBoost: { min: 0,   max: 1 },
+  style:           { min: 0,   max: 1 },
+  speed:           { min: 0.7, max: 1.2 },
+} as const;
+
 // Açılış varyantı (A/B) — senaryonun [Task & Goals] adım 1'indeki açılış metninin
 // yerine geçen, arama anında rastgele seçilen kısa açılış cümlesi. Aramaların %56'sı
 // ilk cümleden sonra kapanıyor; açılışı prompt'u elden geçirmeden yarıştırmak için
@@ -114,6 +133,7 @@ export interface Scenario {
   name: string;
   systemPrompt: string;
   voiceModel?: ScenarioVoiceModel;
+  voiceTuning?: ScenarioVoiceTuning;
   openingVariants?: OpeningVariant[];
   // İsim kullanımı — ikisi de varsayılan KAPALI (undefined = false). Kapalıyken arama
   // anında prompt/açılıştaki {{customerName}} / {{agentName}} temizlenir ve modele

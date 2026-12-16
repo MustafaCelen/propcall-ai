@@ -1,7 +1,7 @@
 // PropCall AI - Vapi API entegrasyonu — her danışman kendi Vapi hesabıyla çalışır,
 // bu yüzden her fonksiyon kimlik bilgilerini (apiKey/assistantId) açıkça parametre alır.
 
-import { CustomerInfo, ScenarioVoiceModel } from './types';
+import { CustomerInfo, ScenarioVoiceModel, ScenarioVoiceTuning, DEFAULT_VOICE_TUNING } from './types';
 import { customerSpokenName } from './opening';
 import { ResolvedVapiCredentials } from './users';
 import { DEFAULT_SCENARIO_TEMPLATE } from './scenarios';
@@ -49,7 +49,7 @@ async function getAssistantModelConfig(apiKey: string, assistantId: string): Pro
 // Asistanın ses (TTS) ayarından SADECE voiceId + provider'ı okur — roleplay
 // override'ında danışmanın seçtiği sesi korumak, ama vurgu/hız parametrelerini
 // kendimiz belirlemek için (bkz. buildRoleplayAssistantOverrides).
-interface AssistantVoice { voiceId: string; stability?: number; similarityBoost?: number }
+interface AssistantVoice { voiceId: string; model?: string; stability?: number; similarityBoost?: number; style?: number; speed?: number }
 
 // Asistanın 11labs ses ayarını (voiceId + stability/similarity) okur; kısa süreli
 // cache — kampanyada her arama için Vapi'ye ek bir GET atmamak için.
@@ -61,9 +61,10 @@ async function getAssistantVoice(apiKey: string, assistantId: string): Promise<A
   try {
     const resp = await fetch(`${VAPI_BASE_URL}/assistant/${assistantId}`, { headers: getHeaders(apiKey) });
     if (resp.ok) {
-      const data = await resp.json() as { voice?: { provider?: string; voiceId?: string; stability?: number; similarityBoost?: number } };
+      const data = await resp.json() as { voice?: { provider?: string; voiceId?: string; model?: string; stability?: number; similarityBoost?: number; style?: number; speed?: number } };
       if (data.voice?.provider === '11labs' && data.voice.voiceId) {
-        voice = { voiceId: data.voice.voiceId, stability: data.voice.stability, similarityBoost: data.voice.similarityBoost };
+        const v = data.voice;
+        voice = { voiceId: v.voiceId!, model: v.model, stability: v.stability, similarityBoost: v.similarityBoost, style: v.style, speed: v.speed };
       }
     }
   } catch { /* aşağıda null */ }
@@ -95,27 +96,35 @@ export async function getAssistantMaxDurationSeconds(apiKey: string, assistantId
   return seconds;
 }
 
-// Senaryo bazlı TTS modeli override'ı (bkz. types.ts ScenarioVoiceModel). Asistanın
-// kendi sesini (voiceId) korur, sadece modeli değiştirir. eleven_v4_turbo'da
+// Senaryo bazlı TTS override'ı (bkz. types.ts ScenarioVoiceModel / ScenarioVoiceTuning).
+// Asistanın kendi sesini (voiceId) korur; modeli ve/veya ince ayarı (stability, style,
+// hız…) sadece bu arama için değiştirir. Senaryoda ince ayar yoksa asistanın kendi
+// değerleri, onlar da yoksa DEFAULT_VOICE_TUNING kullanılır. eleven_v4_turbo'da
 // style/speed/SSML YOK — ifade yalnızca stability ve metin içi ses etiketleriyle
-// ([warm], [calm] …) yönetilir; bu yüzden o alanlar bilinçli olarak gönderilmiyor.
+// ([warm], [calm] …) yönetilir; bu yüzden o alanlar v4'te bilinçli olarak gönderilmiyor.
 // Asistan 11labs değilse (veya okunamazsa) override uygulanmaz, arama normal gider.
 async function buildScenarioVoiceOverride(
-  apiKey: string, assistantId: string, model: ScenarioVoiceModel,
+  apiKey: string, assistantId: string, model?: ScenarioVoiceModel, tuning?: ScenarioVoiceTuning,
 ): Promise<Record<string, unknown> | null> {
   const voice = await getAssistantVoice(apiKey, assistantId);
   if (!voice) return null;
-  const isV4 = model === 'eleven_v4_turbo';
+  const resolvedModel = model || voice.model || 'eleven_v3';
+  const isV4 = resolvedModel === 'eleven_v4_turbo';
+  const t: ScenarioVoiceTuning = {
+    stability:       tuning?.stability       ?? voice.stability       ?? DEFAULT_VOICE_TUNING.stability,
+    similarityBoost: tuning?.similarityBoost ?? voice.similarityBoost ?? DEFAULT_VOICE_TUNING.similarityBoost,
+    style:           tuning?.style           ?? voice.style           ?? DEFAULT_VOICE_TUNING.style,
+    speed:           tuning?.speed           ?? voice.speed           ?? DEFAULT_VOICE_TUNING.speed,
+  };
   return {
     provider: '11labs',
     voiceId: voice.voiceId,
-    model,
+    model: resolvedModel,
     language: 'tr',
-    // v4: düşük stability = daha canlı tonlama; asistan ayarı varsa ona saygı duy.
-    stability: voice.stability ?? (isV4 ? 0.4 : 0.6),
-    similarityBoost: voice.similarityBoost ?? 0.75,
+    stability: t.stability,
+    similarityBoost: t.similarityBoost,
     useSpeakerBoost: true,
-    ...(isV4 ? {} : { optimizeStreamingLatency: 4 }),
+    ...(isV4 ? {} : { style: t.style, speed: t.speed, optimizeStreamingLatency: 4 }),
   };
 }
 
@@ -133,6 +142,9 @@ export async function createVapiCall(
   personalization?: {
     agentName?: string;
     voiceModel?: ScenarioVoiceModel;
+    // Senaryonun ses ince ayarı (bkz. types.ts ScenarioVoiceTuning) — varsa bu arama
+    // için asistanın sesine uygulanır, asistan kaydı değişmez.
+    voiceTuning?: ScenarioVoiceTuning;
     // Açılış varyantı "Alo'yu bekle" istiyorsa (bkz. src/opening.ts) asistanın
     // varsayılan "önce asistan konuşur" modu bu arama için geçersiz kılınır.
     waitForGreeting?: boolean;
@@ -173,8 +185,8 @@ export async function createVapiCall(
     };
   }
 
-  if (personalization?.voiceModel) {
-    const voice = await buildScenarioVoiceOverride(apiKey, assistantId, personalization.voiceModel);
+  if (personalization?.voiceModel || personalization?.voiceTuning) {
+    const voice = await buildScenarioVoiceOverride(apiKey, assistantId, personalization.voiceModel, personalization.voiceTuning);
     if (voice) assistantOverrides.voice = voice;
   }
 
@@ -531,20 +543,33 @@ export async function importAssistant(
 // assistant oluşturulur (merkezi hesap üzerinde). Sistem promptu DEFAULT_SCENARIO_TEMPLATE
 // (scenarios.ts, {{agentName}} değişkenli) — böylece senaryo seçilmeden
 // yapılan aramalarda da (Vapi'nin kendi baz promptu) tutarlı bir kimlik/davranış olur.
+// Yeni asistanların standart sesi: ElevenLabs v3, "Duygu" sesi (FDs1ZX5J…), Türkçe,
+// DEFAULT_VOICE_TUNING ile. Admin panelinin "asistanı standarda getir" işlemi de
+// (bkz. server.ts) bu nesneyi PATCH'ler.
+export const DEFAULT_ASSISTANT_VOICE = {
+  provider: '11labs',
+  voiceId: 'FDs1ZX5J4e4f2c2erxtW',
+  model: 'eleven_v3',
+  language: 'tr',
+  stability: DEFAULT_VOICE_TUNING.stability,
+  similarityBoost: DEFAULT_VOICE_TUNING.similarityBoost,
+  style: DEFAULT_VOICE_TUNING.style,
+  speed: DEFAULT_VOICE_TUNING.speed,
+  useSpeakerBoost: true,
+  optimizeStreamingLatency: 4,
+} as const;
+export const DEFAULT_ASSISTANT_BACKGROUND_SOUND = 'office';
+
 export async function createDefaultAssistant(apiKey: string, name: string): Promise<{ id: string; name: string }> {
   const body = {
     name,
-    // Mustafa'nın kararı 2026-11-20: ElevenLabs (BYO, eleven_v3) yerine Vapi'nin kendi
-    // sesi "Clara", Türkçe — daha ucuz ve daha hızlı. Canlıdaki tüm asistanlar aynı
-    // gün PATCH ile geçirildi. Senaryo bazlı ElevenLabs model override'ı
-    // (buildScenarioVoiceOverride) asistan 11labs değilse uygulanmaz; Roleplay Pratik
-    // kendi sabit ElevenLabs seslerini kullanmaya devam eder.
+    // Mustafa'nın kararı 2026-12-16 (Mehtap Cebiroğlu test aramaları): Vapi "Clara"
+    // (2026-11-20 kararı) monoton/hızlı bulundu; ElevenLabs v3 + canlı tonlama ayarı
+    // (DEFAULT_VOICE_TUNING) ve ofis arka plan sesi standart oldu. Canlıdaki Mehtap ve
+    // Aras asistanları aynı gün PATCH ile geçirildi. Senaryolar bu ince ayarı kendi
+    // içinde değiştirebilir (ScenarioVoiceTuning → buildScenarioVoiceOverride).
     voice: {
-      provider: 'vapi',
-      voiceId: 'Clara',
-      version: '2',
-      language: 'tr',
-      speed: 1.1,
+      ...DEFAULT_ASSISTANT_VOICE,
     },
     model: {
       provider: 'openai',
@@ -570,7 +595,7 @@ export async function createDefaultAssistant(apiKey: string, name: string): Prom
     modelOutputInMessagesEnabled: false,
     silenceTimeoutSeconds: 10,
     maxDurationSeconds: 119,
-    backgroundSound: 'off',
+    backgroundSound: 'office',
     backgroundDenoisingEnabled: false,
     endCallFunctionEnabled: true,
     endCallPhrases: [

@@ -364,6 +364,44 @@ export async function findRecentAnsweredCallAnyUser(
   return r ? { userId: r.user_id, startTime: new Date(r.start_time).toISOString() } : null;
 }
 
+// SİSTEM GENELİ çevrilme soğuma kuralı (Mustafa, 2026-12-16): herhangi bir danışman
+// tarafından ARANMIŞ (telefon açılsın açılmasın) bir numara, GLOBAL_DIALED_COOLDOWN_DAYS
+// içinde BAŞKA bir listeden/kampanyadan ya da elle tekrar aranmaz. Aynı kampanyanın kendi
+// otomatik tekrarları (cevapsız → 2 saat sonra vb.) bu kurala takılmaz — excludeCampaignId.
+// 30 günlük "görüşülmüş" kuralından (yukarıda) bağımsız ikinci bir taban. 0 = kapalı.
+export const GLOBAL_DIALED_COOLDOWN_DAYS = (() => {
+  const n = parseInt(process.env.GLOBAL_DIALED_COOLDOWN_DAYS || '', 10);
+  return Number.isFinite(n) && n >= 0 ? n : 7;
+})();
+
+export function dialedCooldownStartIso(now = new Date()): string {
+  return new Date(now.getTime() - GLOBAL_DIALED_COOLDOWN_DAYS * 86_400_000).toISOString();
+}
+
+export function dialedCooldownReason(hit: { userId: string; startTime: string }, requesterUserId: string): string {
+  const gun = Math.max(0, Math.floor((Date.now() - new Date(hit.startTime).getTime()) / 86_400_000));
+  const kim = hit.userId === requesterUserId ? 'sizin başka bir listenizden' : 'başka bir danışman tarafından';
+  const kac = gun === 0 ? 'bugün' : `${gun} gün önce`;
+  return `Bu numara ${kac} ${kim} aranmış — aranan numaralar ${GLOBAL_DIALED_COOLDOWN_DAYS} gün boyunca PropCall üzerinden başka bir listeden tekrar aranmaz.`;
+}
+
+export async function findRecentDialedCallAnyUser(
+  phone: string, sinceIso: string, excludeCampaignId?: string,
+): Promise<{ userId: string; startTime: string; campaignId: string | null } | null> {
+  const { rows } = await pool.query<{ user_id: string; start_time: string; campaign_id: string | null }>(
+    `SELECT user_id, start_time, data->>'campaignId' AS campaign_id
+     FROM calls
+     WHERE data->>'customerPhone' = ANY($1::text[]) AND start_time >= $2
+       AND is_practice = false
+       AND ($3::text IS NULL OR data->>'campaignId' IS DISTINCT FROM $3::text)
+     ORDER BY start_time DESC
+     LIMIT 1`,
+    [phoneVariants(phone), sinceIso, excludeCampaignId ?? null],
+  );
+  const r = rows[0];
+  return r ? { userId: r.user_id, startTime: new Date(r.start_time).toISOString(), campaignId: r.campaign_id } : null;
+}
+
 // Kampanya-BAĞIMSIZ, tüm zamanlar — bir numara bu kullanıcı tarafından toplamda
 // kaç kez aranmış (is_practice hariç, gerçek aramalar). Toplu Arama tablosunda
 // "bu kişi daha önce kaç kez arandı" göstergesi için — danışman aynı numarayı

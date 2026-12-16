@@ -75,6 +75,39 @@
     </table>
   </div>
 
+  <details class="adm-card" open>
+    <summary class="adm-section-title">🔁 Liste Çakışması İzleme <span style="font-weight:400;color:var(--txm);font-size:11px">(sistem geneli soğuma kuralları — kim kimin kişisini arıyor)</span></summary>
+    <div class="adm-field-hint" id="overlapRules" style="margin-bottom:10px">Kurallar yükleniyor…</div>
+    <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:12px">
+      <label style="font-size:12px;color:var(--txm)">Pencere</label>
+      <select id="overlapDays" class="adm-input" style="width:auto">
+        <option value="7" selected>Son 7 gün</option>
+        <option value="14">Son 14 gün</option>
+        <option value="30">Son 30 gün</option>
+        <option value="90">Son 90 gün</option>
+      </select>
+      <button class="adm-btn" id="btnOverlapReload">Yenile</button>
+    </div>
+    <div id="overlapSummary" class="ov-tiles"></div>
+    <div class="adm-section-title" style="font-size:13px;margin-top:14px">Danışman bazında</div>
+    <table class="adm-table">
+      <thead>
+        <tr><th>Danışman</th><th class="adm-num" title="Pencerede çevirdiği arama">Arama</th><th class="adm-num" title="Çevirdiği farklı numara">Numara</th><th class="adm-num" title="Bu numaralardan başka danışmanın da çevirdiği">Ortak Çevrilen</th><th class="adm-num" title="Aktif listelerindeki (taslak/çalışan/duraklı) kişi">Listede</th><th class="adm-num" title="Listesinde olup başka danışmanın aktif listesinde de olan">Listede Ortak</th><th class="adm-num" title="Listesinde olup pencerede başka danışmanca aranmış — sıra gelince kural atlatır">Başkası Aramış</th><th class="adm-num" title="30 gün görüşülmüş kuralıyla atlanan">Atlandı (30g)</th><th class="adm-num" title="7 gün aranmış kuralıyla atlanan">Atlandı (7g)</th></tr>
+      </thead>
+      <tbody id="overlapUsersBody"><tr><td colspan="9" class="adm-table-empty">Yükleniyor...</td></tr></tbody>
+    </table>
+    <div class="adm-section-title" style="font-size:13px;margin-top:14px">Danışman çiftleri</div>
+    <table class="adm-table">
+      <thead><tr><th>Danışman A</th><th>Danışman B</th><th class="adm-num" title="İkisinin de pencerede çevirdiği numara">Ortak Çevrilen</th><th class="adm-num" title="İkisinin de aktif listesinde olan numara">Ortak Listede</th></tr></thead>
+      <tbody id="overlapPairsBody"><tr><td colspan="4" class="adm-table-empty">Yükleniyor...</td></tr></tbody>
+    </table>
+    <div class="adm-section-title" style="font-size:13px;margin-top:14px">Birden fazla danışmanın çevirdiği numaralar <span style="font-weight:400;color:var(--txm);font-size:11px">(ilk 50, maskeli)</span></div>
+    <table class="adm-table">
+      <thead><tr><th>Numara</th><th>Danışmanlar</th><th class="adm-num">Arama</th><th class="adm-num">Kampanya</th><th>Son Arama</th></tr></thead>
+      <tbody id="overlapPhonesBody"><tr><td colspan="5" class="adm-table-empty">Yükleniyor...</td></tr></tbody>
+    </table>
+  </details>
+
   <details class="adm-card">
     <summary class="adm-section-title">🚫 Script Kısıtlamaları <span style="font-weight:400;color:var(--txm);font-size:11px">(tüm danışmanları etkiler)</span></summary>
     <div class="adm-field-hint" style="margin-bottom:14px">AI ile script/prompt üretilirken uygulanacak şirket geneli kurallar. Yasaklı ifadeler üretilen metinden otomatik SİLİNMEZ (prompt yapısını bozabilir) — sadece uyarı olarak gösterilir; zorunlu açıklama ise metne otomatik eklenir.</div>
@@ -162,10 +195,60 @@ async function checkSession() {
   if (j.data.role !== 'admin') { location.href = '/'; return; }
   loadUsers();
   loadAdminStats();
+  loadOverlap();
   loadScriptRules();
   loadDncList();
   loadVapiAccounts();
 }
+
+// ─── Liste çakışması (overlap) ───────────────────────────────────────────────
+function fmtDateTr(iso) {
+  if (!iso) return '—';
+  const d = new Date(iso);
+  return d.toLocaleDateString('tr-TR', { day: '2-digit', month: '2-digit' }) + ' ' + d.toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' });
+}
+function tile(label, value, warn) {
+  return '<div class="ov-tile' + (warn && value > 0 ? ' warn' : '') + '"><div class="ov-tile-val">' + value + '</div><div class="ov-tile-label">' + label + '</div></div>';
+}
+async function loadOverlap() {
+  const days = $('overlapDays').value;
+  const empty = (id, n, msg) => { $(id).innerHTML = '<tr><td colspan="' + n + '" class="adm-table-empty">' + msg + '</td></tr>'; };
+  try {
+    const r = await fetch('/api/admin/overlap?days=' + encodeURIComponent(days));
+    const j = await r.json();
+    if (!j.success) throw new Error(j.error);
+    const d = j.data;
+    $('overlapRules').innerHTML = 'Aktif kurallar: telefonu açan kişi <strong>' + d.rules.answeredDays + ' gün</strong>, aranmış (açılmasa bile) numara <strong>' + d.rules.dialedDays + ' gün</strong> boyunca başka bir listeden aranmaz — hangi danışman aramış olursa olsun. Aynı kampanyanın kendi otomatik tekrarları hariç. Aşağıdaki sayılar son ' + d.days + ' günün çevrilen aramaları ve şu anki aktif listeler üzerinden hesaplanır.';
+    const s = d.summary;
+    $('overlapSummary').innerHTML =
+      tile('Arama', s.dials) + tile('Farklı numara', s.phones) +
+      tile('Birden fazla danışmanca çevrilen', s.phonesMultiUser, true) +
+      tile('Birden fazla kampanyada çevrilen', s.phonesMultiCampaign, true) +
+      tile('Aktif listelerde kişi', s.listContacts) +
+      tile('Listelerde ortak numara', s.listPhonesMultiUser, true) +
+      tile('Kural atlattı (30 gün)', s.skippedAnswered) + tile('Kural atlattı (7 gün)', s.skippedDialed);
+    if (!d.users.length) empty('overlapUsersBody', 9, 'Bu pencerede arama veya aktif liste yok');
+    else $('overlapUsersBody').innerHTML = d.users.map(u => '<tr><td>' + esc(u.name || u.email) + '</td>' +
+      '<td class="adm-num">' + u.dials + '</td><td class="adm-num">' + u.phones + '</td>' +
+      '<td class="adm-num' + (u.sharedPhones ? ' ov-warn' : '') + '">' + u.sharedPhones + '</td>' +
+      '<td class="adm-num">' + u.listContacts + '</td>' +
+      '<td class="adm-num' + (u.listSharedWithOthers ? ' ov-warn' : '') + '">' + u.listSharedWithOthers + '</td>' +
+      '<td class="adm-num' + (u.listDialedByOthers ? ' ov-warn' : '') + '">' + u.listDialedByOthers + '</td>' +
+      '<td class="adm-num">' + u.skippedAnswered + '</td><td class="adm-num">' + u.skippedDialed + '</td></tr>').join('');
+    if (!d.pairs.length) empty('overlapPairsBody', 4, 'Danışmanlar arasında ortak numara yok 👍');
+    else $('overlapPairsBody').innerHTML = d.pairs.map(p => '<tr><td>' + esc(p.aName) + '</td><td>' + esc(p.bName) + '</td><td class="adm-num">' + p.sharedDialed + '</td><td class="adm-num">' + p.sharedInLists + '</td></tr>').join('');
+    if (!d.topPhones.length) empty('overlapPhonesBody', 5, 'Bu pencerede aynı numarayı iki danışman çevirmemiş 👍');
+    else $('overlapPhonesBody').innerHTML = d.topPhones.map(p => '<tr><td>' + esc(p.phoneMasked) + '</td><td>' + p.users.map(esc).join(', ') + '</td><td class="adm-num">' + p.dials + '</td><td class="adm-num">' + p.campaigns + '</td><td>' + fmtDateTr(p.lastDial) + '</td></tr>').join('');
+  } catch (err) {
+    $('overlapRules').textContent = 'Hata: ' + err.message;
+    empty('overlapUsersBody', 9, 'Hata: ' + esc(err.message));
+    empty('overlapPairsBody', 4, '—'); empty('overlapPhonesBody', 5, '—');
+  }
+}
+document.addEventListener('DOMContentLoaded', () => {
+  $('btnOverlapReload').addEventListener('click', loadOverlap);
+  $('overlapDays').addEventListener('change', loadOverlap);
+});
 
 async function loadVapiAccounts() {
   try {
