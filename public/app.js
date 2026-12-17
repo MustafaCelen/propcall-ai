@@ -3382,7 +3382,7 @@ function renderCampaignTable() {
         '<div class="camp-dropzone-title">Excel / CSV dosyasını buraya sürükleyin</div>' +
         '<div class="camp-dropzone-or">ya da</div>' +
         '<button type="button" class="btn-secondary" id="btnDropzonePick">Dosya Seç</button>' +
-        '<div class="camp-dropzone-hint">Sütunlar: <b>Ad Soyad</b>, <b>Telefon</b> (zorunlu) · Bölge, Referans, Not (isteğe bağlı)</div>' +
+        '<div class="camp-dropzone-hint">Sütunlar: <b>Ad Soyad</b>, <b>Telefon</b> (zorunlu) · Soyad, Hitap (Bey/Hanım), Bölge, Referans, Not (isteğe bağlı)</div>' +
       '</div></td></tr>';
     return;
   }
@@ -3513,9 +3513,16 @@ function campaignRowHtml(c, i) {
     ? ' class="cp-row cp-row-click" data-callid="' + c.vapiCallId + '" title="Detay için tıkla"'
     : ' class="cp-row"';
 
+  // Hitap (Bey/Hanım) listeden geldiyse ad hücresinde rozet olarak görünür; tooltip
+  // açılışta tam olarak ne söyleneceğini gösterir ("Ayşe Hanım" — soyad okunmaz).
+  const spoken = c.title ? ((c.firstName || c.name || '').trim() + ' ' + c.title) : '';
+  const titleChip = c.title
+    ? ' <span class="cp-title-chip" title="Açılışta: Merhaba ' + esc(spoken) + '">' + esc(c.title) + '</span>'
+    : '';
+
   return '<tr id="crow-' + i + '"' + clickAttr + '>' +
     '<td>' + (i + 1) + '</td>' +
-    '<td>' + esc(c.name) + '</td>' +
+    '<td>' + esc(c.name) + titleChip + '</td>' +
     '<td class="dur-cell">' + esc(c.phone) + callCountBadge + '</td>' +
     '<td>' + esc(c.region || '—') + '</td>' +
     '<td>' + esc(c.reference || '—') + '</td>' +

@@ -749,6 +749,7 @@ body.hide-costs .cost-only{display:none!important}
 .cp-skip-icon{font-size:12px;cursor:default;opacity:.7}
 .cp-call-count{display:inline-block;font-size:10px;font-weight:700;padding:1px 6px;border-radius:999px;background:rgba(255,208,96,.15);color:var(--yellow);margin-left:5px;cursor:default}
 .cp-skip-icon:hover{opacity:1}
+.cp-title-chip{display:inline-block;font-size:10px;font-weight:600;padding:1px 6px;border-radius:999px;background:var(--primary-dim);color:var(--primary);margin-left:5px;cursor:default;vertical-align:middle}
 
 /* ── CAMPAIGN COMPLETE BANNER ── */
 .campaign-complete-banner{display:flex;align-items:center;gap:12px;padding:8px 12px;background:var(--primary-dim);border:1px solid var(--border-a);border-radius:var(--rs);margin-top:10px;font-size:13px;font-weight:600;color:var(--primary);flex-wrap:wrap}
