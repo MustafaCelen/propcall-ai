@@ -554,7 +554,7 @@ function connectSSE() {
     syncCampaignButtons();
     renderCampaignTable();
     updateCampaignProgress();
-    renderCallingHoursNotice(data.autoHeld);
+    renderCallingHoursNotice(data.autoHeld, data);
   });
 
   // Kredi (Vapi/ElevenLabs) tükendiği için otomatik duraklatıldığında — bu, kullanıcının
@@ -2764,7 +2764,7 @@ function applyCampaignSnapshot(data) {
   renderCampaignTable();
   updateCampaignProgress();
   syncCampaignButtons();
-  renderCallingHoursNotice(data.autoHeld);
+  renderCallingHoursNotice(data.autoHeld, data);
 }
 
 function renderImportSummary(loadedCount, skipped) {
@@ -2895,11 +2895,16 @@ async function loadSpecificCampaign(id) {
   }
 }
 
-function renderCallingHoursNotice(autoHeld) {
+function renderCallingHoursNotice(autoHeld, snapshot) {
   const el = $('callingHoursNotice');
   if (el) el.style.display = (autoHeld === 'calling-hours') ? 'block' : 'none';
   const concEl = $('concurrencyLimitNotice');
   if (concEl) concEl.style.display = (autoHeld === 'concurrency-limit') ? 'block' : 'none';
+  // Sağlayıcı (kredi/kota/eşzamanlılık) yüzünden otomatik duraklama — toast kaybolur,
+  // bu kalıcı uyarı kampanya "Devam Et" ile sürene kadar ekranda durur.
+  const provEl = $('providerPausedNotice');
+  const s = snapshot || campaign;
+  if (provEl) provEl.style.display = (s && s.paused && s.pauseReason === 'credit') ? 'block' : 'none';
 }
 
 function syncCampaignButtons() {
@@ -3690,6 +3695,7 @@ async function campaignStart() {
       campaign.paused  = false;
       campaign.status  = 'running';
       syncCampaignButtons();
+      renderCallingHoursNotice(campaign.autoHeld, campaign);
       toast('Kampanya bu ayarlarla devam ediyor — mevcut sonuçlar korundu', 'success');
     } catch (err) {
       toast('Kampanya devam ettirilemedi: ' + err.message, 'error');
@@ -3753,6 +3759,7 @@ async function campaignPause() {
     if (!json.success) throw new Error(json.error);
     campaign.paused = json.paused;
     syncCampaignButtons();
+    renderCallingHoursNotice(campaign.autoHeld, campaign); // sağlayıcı uyarısı devamla kapanır
     toast(json.paused ? 'Kampanya duraklatıldı' : 'Kampanya devam ediyor', 'info');
   } catch(err) {
     toast('Hata: ' + err.message, 'error');

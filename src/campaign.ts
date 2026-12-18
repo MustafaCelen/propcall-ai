@@ -103,6 +103,10 @@ interface CampaignEngineEntry {
   // 'plan' (Akıllı Plan penceresi kapandı). Akıllı Plan SADECE 'plan' ile duraklattığını
   // tekrar açar; danışmanın elle ya da kredi yüzünden duraklattığına dokunmaz.
   pauseReason?: PauseReason;
+  // Art arda kaç arama ses/model SAĞLAYICISI hatasıyla (pipeline-error-*) düştü.
+  // Eşiğe ulaşınca kampanya kendini duraklatır (bkz. onCampaignCallEnded). Normal
+  // bir sonuç (görüşüldü/cevapsız/meşgul) sayacı sıfırlar; başlat/devam da sıfırlar.
+  providerFailStreak?: number;
 }
 
 // Dışa açık görünüm — bugünkü frontend'in beklediği şekle birebir uyar.
@@ -552,6 +556,7 @@ export async function campaignStart(
   entry.running   = true;
   entry.paused    = false;
   entry.pauseReason = undefined;
+  entry.providerFailStreak = 0;
   entry.status    = 'running';
   entry.limitReached = undefined; // taze başlangıç — eski limit uyarısı taşınmasın
   entry.updatedAt = Date.now();
@@ -718,6 +723,7 @@ export async function campaignResume(
   entry.running   = true;
   entry.paused    = false;
   entry.pauseReason = undefined;
+  entry.providerFailStreak = 0; // sağlayıcı sorunu giderildi varsayımıyla sayaç sıfırdan başlar
   entry.updatedAt = Date.now();
   // Kurtarılan kişileri DB'ye yaz — yoksa yalnızca hafızada 'bekliyor' olurlar ve
   // bir deploy/restart hepsini tekrar 'başarısız' olarak geri yüklerdi.
@@ -921,6 +927,24 @@ export async function campaignClear(userId: string, campaignId?: string): Promis
 // SIP bağlantı/timeout hatalarını retry'a dahil ediyoruz — körlemesine HER "başarısız"ı
 // tekrar denemek, kalıcı olarak bozuk numaraları sonsuza dek yeniden arayıp durur.
 const TRANSIENT_FAILURE_PATTERN = /sip.*(failed-to-connect|timeout)|providerfault|outbound-sip-\d{3}/i;
+// Geçici hat hatası için toplam deneme tavanının ÜSTÜNE tanınan ek tekrar sayısı.
+const TRANSIENT_EXTRA_RETRIES = 2;
+
+// Ses/model SAĞLAYICISI hatası (Vapi 'pipeline-error-*': ElevenLabs kotası/eşzamanlılık
+// sınırı/ses üretimi, model sağlayıcısı vb.). Bu, aranan kişiyle ilgili bir sonuç
+// DEĞİLDİR: hat bağlanır, müşteri sessizlik duyar, arama 0,2 sn'de düşer. Gerçek
+// olaylar: 23.09.2026'da 295, 17.12.2026'da 415, 18.12.2026'da 100 kişi böyle
+// "başarısız" yakıldı ve kampanya hiç durmadı. Kural:
+//   - kişi deneme hakkı kaybetmez, 'bekliyor'a geri konur;
+//   - art arda PROVIDER_FAILURE_PAUSE_THRESHOLD hata → kampanya 'credit' sebebiyle duraklar;
+//   - kota/eşzamanlılık/yetki gibi kesin (deterministik) hatalarda İLK hatada duraklar.
+export const PROVIDER_FAILURE_PATTERN = /^pipeline-error-/i;
+export const PROVIDER_HARD_FAILURE_PATTERN = /quota|exceeded|blocked-concurrent|unauthorized|invalid.*key|payment|insufficient/i;
+export const PROVIDER_FAILURE_PAUSE_THRESHOLD = 3;
+
+export function isProviderFailure(endedReason?: string | null): boolean {
+  return !!endedReason && PROVIDER_FAILURE_PATTERN.test(endedReason);
+}
 
 export function retryDelayForOutcome(
   entry: Pick<CampaignEngineEntry, 'retryDelayMinutes' | 'retryBusyDelayMinutes'>,
@@ -976,6 +1000,30 @@ function applyOutcome(
 
   if (duration && (!c.duration || duration > c.duration)) c.duration = duration;
 
+  // Sağlayıcı hatası (pipeline-error-*): kişiyle ilgili bir sonuç değil — deneme hakkı
+  // geri verilir, kişi 'bekliyor'a döner, kampanya seviyesinde art arda sayacı işler.
+  // Duraklatma kararı onCampaignCallEnded'da (persist/broadcast sonrası) verilir.
+  if (wasActive && isProviderFailure(endedReason)) {
+    entry.providerFailStreak = (entry.providerFailStreak ?? 0) + 1;
+    c.status        = 'bekliyor';
+    c.vapiCallId    = null;
+    c.callStartTs   = undefined;
+    c.nextRetryAt   = null;
+    c.lastOutcome   = undefined;
+    c.skipReason    = undefined;
+    c.skipResumable = undefined;
+    c.attemptCount  = Math.max(0, (c.attemptCount ?? 1) - 1);
+    c.attemptTimes  = (c.attemptTimes || []).slice(0, -1);
+    c.failureReason = translateEndedReason(endedReason) + ' — sağlayıcı hatası, deneme hakkı yenmedi; kampanya sürünce tekrar aranacak';
+    invalidateElevenLabsCredit(entry.userId);
+    console.warn(`[Campaign] "${c.name}" sağlayıcı hatası (${endedReason}) — bekliyor'a geri alındı (art arda ${entry.providerFailStreak}).`);
+    return;
+  }
+  if (wasActive) {
+    entry.providerFailStreak = 0;
+    c.failureReason = undefined; // önceki turdan kalan "sağlayıcı hatası" notu gerçek sonucun üstünde kalmasın
+  }
+
   // ElevenLabs ses üretimi görüşmenin ORTASINDA çöktüyse: hat bağlandı, ücret işledi,
   // ama danışman hiçbir şey konuşamadı. Tek seferlik bir arıza olabilir — ama kota
   // bittiyse ARDI ARDINA tekrarlar (gerçek olay: tek günde 295 arama böyle yandı).
@@ -1001,12 +1049,16 @@ function applyOutcome(
   // geçici bir SIP/altyapı hatasıysa (yukarı bkz.) VE hâlâ deneme hakkı varsa, terminal
   // durumda bırakmak yerine bir süre sonra tekrar aranmak üzere kuyruğa geri koy.
   const isTransientFailure = c.status === 'başarısız' && !!endedReason && TRANSIENT_FAILURE_PATTERN.test(endedReason);
+  const attemptsLeft = entry.retryMaxAttempts > 1 && (c.attemptCount ?? 1) < entry.retryMaxAttempts;
+  // Hat hatası: toplam deneme hakkı dolmuş olsa bile birkaç ek tekrar tanınır — aksi
+  // halde operatörün anlık arızası kişiyi kalıcı "Hata" yapıyordu (17.12.2026: 17 kişi).
+  const transientExtra = isTransientFailure && !attemptsLeft && (c.transientRetries ?? 0) < TRANSIENT_EXTRA_RETRIES;
   if (
     wasActive &&
     (c.status === 'cevapsız' || c.status === 'meşgul' || isTransientFailure) &&
-    entry.retryMaxAttempts > 1 &&
-    (c.attemptCount ?? 1) < entry.retryMaxAttempts
+    (attemptsLeft || transientExtra)
   ) {
+    if (transientExtra) c.transientRetries = (c.transientRetries ?? 0) + 1;
     // Bekleme sonuca göre (sektör standardı): meşgul/reddedildi kısa (hat az sonra
     // boşalır), cevapsız uzun (kişi o an uygun değil), geçici hat hatası en kısa.
     const delayMin = retryDelayForOutcome(entry, c.status, isTransientFailure);
@@ -1033,13 +1085,30 @@ export async function onCampaignCallEnded(
   // (örn. end-of-call-report, call-ended'dan sonra) planı bozmasın, "cevapsız"a geri
   // düşürmesin ya da nextRetryAt'i ileri atmasın.
   if (c.vapiCallId === vapiCallId && c.status === 'tekrar-planlandı') return;
+  // Sağlayıcı hatasıyla 'bekliyor'a geri konmuş kişi için ikinci webhook da aynı şekilde yok sayılır.
+  if (c.status === 'bekliyor' && c.vapiCallId === null && isProviderFailure(endedReason)) return;
 
+  const wasActive = c.status === 'arıyor';
   applyOutcome(entry, idx, status, duration, endedReason);
 
   await persistContacts(entry);
   broadcastFn(entry.userId, 'campaign-contact-update', {
     campaignId: entry.id, index: idx, contact: { ...c }, summary: getCampaignSummary(entry),
   });
+
+  // Sağlayıcı hatası sigortası: art arda eşik kadar (ya da kesin bir kota/yetki hatasında
+  // hemen) → kampanya duraklar, kalan liste yanmaz. Kişi zaten 'bekliyor'a döndü;
+  // "Devam Et" ile aynı yerden sürer.
+  if (wasActive && isProviderFailure(endedReason)) {
+    const streak = entry.providerFailStreak ?? 0;
+    const hard = PROVIDER_HARD_FAILURE_PATTERN.test(endedReason!);
+    if (hard || streak >= PROVIDER_FAILURE_PAUSE_THRESHOLD) {
+      await pauseForCreditExhaustion(entry, hard
+        ? `Ses sağlayıcısı kesin hata döndürdü (${endedReason}) — kota/eşzamanlılık sınırı ya da yetki sorunu. Kredi/plan kontrol edilip "Devam Et" ile sürdürülebilir, kimse listeden düşmedi.`
+        : `Art arda ${streak} arama ses/model sağlayıcısı hatasıyla düştü (${endedReason}). Sorun giderilince "Devam Et" ile sürdürülebilir, kimse listeden düşmedi.`);
+      return;
+    }
+  }
 
   if (isDone(entry)) { await onCampaignComplete(entry); return; }
   if (entry.running && !entry.paused) void fillQueue(entry).catch(err => console.error('[Campaign] fillQueue hatası', err));

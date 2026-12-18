@@ -92,6 +92,10 @@ export interface CampaignContact {
   // Her çevirmenin ISO zamanı (tüm turlar). Günlük deneme tavanı (retryDailyCap)
   // buradan sayılır — DB sorgusu gerekmez; "Yeniden çalıştır" bunu SİLMEZ.
   attemptTimes?: string[];
+  // Geçici hat hatası (SIP bağlanamadı/timeout) toplam deneme hakkı dolmuş olsa bile
+  // birkaç kez daha denenir — hat hatası kişinin "ulaşılamadı" sayılmasını haketmez.
+  // Bu tur kaç ek hat-hatası tekrarı kullanıldı (tavan: campaign.ts TRANSIENT_EXTRA_RETRIES).
+  transientRetries?: number;
   nextRetryAt?: string | null; // ISO — 'tekrar-planlandı' durumundayken bu zamandan sonra tekrar aranabilir
   // 'tekrar-planlandı' durumu asıl sonucu (cevapsız mı, meşgul mü) ezer; danışmana
   // "Cevapsız — 14:30'da tekrar aranacak" diyebilmek için son sonuç burada saklanır.

@@ -197,8 +197,62 @@ const P = { noAns: '+905000000101', busy: '+905000000102', sip: '+905000000103',
   await settle();
   check(byPhone(P.noAns).status === 'tekrar-planlandı' && near(byPhone(P.noAns).nextRetryAt, 120), 'yeni turda cevapsız → yine 120 dk sonra planlandı (kural yeniden işledi)');
 
-  console.log('\n[7] Temizlik');
+  console.log('\n[7] Sağlayıcı hatası sigortası (ayrı kampanya, tavan 1 deneme)');
   await campaign.campaignStop(uat.id, campId).catch(() => {});
+  const PV = { a: '+905000000201', b: '+905000000202', c: '+905000000203' };
+  const camp2 = await campaign.campaignLoad(
+    uat.id,
+    Object.entries(PV).map(([k, phone]) => ({ name: 'Sağlayıcı Test ' + k, phone, region: '', notes: '', reference: '' })),
+    5, undefined, 0, 0, 0, 'ENGINE TEST PROVIDER ' + Date.now(), 1, 120, undefined, 30, 2,
+  );
+  const C2 = () => hooks.engines.get(camp2);
+  const by2 = p => C2().contacts.find(c => c.phone === p);
+  const ended2 = async (p, status, reason) => campaign.onCampaignCallEnded(lastCallId(p), status, 0, reason);
+  await campaign.campaignStart(uat.id, camp2);
+  const d0 = dialCount;
+  await waitUntil(() => dialCount >= d0 + 3, 'sağlayıcı testi ilk 3 çevirme'); await settle();
+  check(Object.values(PV).every(p => by2(p).status === 'arıyor'), '3 kişi çevrildi');
+  // 7a: kesin (kota) hata → İLK hatada duraklar, kişi bekliyor, hakkı yenmedi
+  await ended2(PV.a, 'failed', 'pipeline-error-eleven-labs-quota-exceeded'); await settle();
+  check(by2(PV.a).status === 'bekliyor' && by2(PV.a).attemptCount === 0 && by2(PV.a).attemptTimes.length === 0 && by2(PV.a).vapiCallId === null, 'kota hatası: kişi bekliyor\'a döndü, attemptCount=0');
+  check(/sağlayıcı hatası/.test(by2(PV.a).failureReason || ''), 'kişi satırında "sağlayıcı hatası" notu');
+  check(C2().paused && C2().pauseReason === 'credit' && C2().status === 'paused', 'kota hatasında kampanya İLK hatada duraklatıldı (pauseReason credit)');
+  const dPaused = dialCount;
+  await hooks.fillQueue(C2()); await settle();
+  check(dialCount === dPaused, 'duraklatılmışken kimse çevrilmedi');
+  // 7b: devam → sayaç sıfır; geçici ses hatası art arda 3 → duraklar (b, c, a sırası)
+  await ended2(PV.b, 'failed', 'pipeline-error-eleven-labs-voice-failed');
+  await ended2(PV.c, 'failed', 'pipeline-error-eleven-labs-voice-failed'); await settle();
+  check(by2(PV.b).status === 'bekliyor' && by2(PV.c).status === 'bekliyor', 'duraklamışken gelen ses hataları da kişiyi bekliyor\'a aldı');
+  await campaign.campaignResume(uat.id, camp2);
+  check(C2().providerFailStreak === 0 && !C2().paused, 'Devam Et: sayaç sıfırlandı, kampanya açıldı');
+  const d1 = dialCount;
+  await waitUntil(() => dialCount >= d1 + 3, 'devam sonrası 3 çevirme'); await settle();
+  await ended2(PV.a, 'failed', 'pipeline-error-eleven-labs-voice-failed'); await settle();
+  check(!C2().paused && C2().providerFailStreak === 1, '1. ses hatası: duraklamadı (sayaç 1)');
+  await ended2(PV.b, 'completed', 'customer-ended-call'); await settle();
+  check(by2(PV.b).status === 'tamamlandı' && C2().providerFailStreak === 0 && !by2(PV.b).failureReason, 'normal sonuç sayacı sıfırladı, eski not temizlendi');
+  // a yeniden çevrildi (bekliyor'daydı) — şimdi art arda 3 ses hatası: c, a, (a tekrar)
+  await ended2(PV.c, 'failed', 'pipeline-error-eleven-labs-voice-failed'); await settle();
+  await waitUntil(() => dialedFor(PV.a).length >= 3, 'a 3. kez çevrildi'); await settle();
+  await ended2(PV.a, 'failed', 'pipeline-error-eleven-labs-voice-failed'); await settle();
+  check(!C2().paused && C2().providerFailStreak === 2, '2 art arda: hâlâ duraklamadı');
+  await waitUntil(() => dialedFor(PV.c).length >= 3, 'c 3. kez çevrildi'); await settle();
+  await ended2(PV.c, 'failed', 'pipeline-error-eleven-labs-voice-failed'); await settle();
+  check(C2().paused && C2().pauseReason === 'credit', '3 art arda ses hatası → kampanya duraklatıldı');
+  check(by2(PV.a).attemptCount === 0 && by2(PV.c).attemptCount === 0, 'hak yenmedi: a ve c attemptCount=0');
+  // 7c: geçici hat hatası, tavan 1 deneme olsa bile ek tekrar alır
+  await campaign.campaignResume(uat.id, camp2);
+  const d2 = dialCount;
+  await waitUntil(() => dialCount >= d2 + 2, 'hat hatası testi çevirme'); await settle();
+  await ended2(PV.a, 'failed', 'call.in-progress.error-sip-outbound-call-failed-to-connect'); await settle();
+  const ta = by2(PV.a);
+  check(ta.status === 'tekrar-planlandı' && ta.lastOutcome === 'başarısız' && ta.transientRetries === 1 && near(ta.nextRetryAt, 15), 'hat hatası: tavan 1 olsa da ek tekrar planlandı (15 dk, transientRetries=1)');
+  await campaign.campaignStop(uat.id, camp2).catch(() => {});
+  hooks.engines.delete(camp2);
+  await pool.query(`DELETE FROM campaigns WHERE id = $1 AND user_id = $2`, [camp2, uat.id]);
+
+  console.log('\n[8] Temizlik');
   hooks.engines.delete(campId);
   await pool.query(`DELETE FROM campaigns WHERE id = $1 AND user_id = $2`, [campId, uat.id]);
   await pool.query(`DELETE FROM calls WHERE vapi_call_id LIKE 'fake_%'`);
