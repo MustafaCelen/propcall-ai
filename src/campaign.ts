@@ -1609,6 +1609,9 @@ async function fillQueueInner(entry: CampaignEngineEntry): Promise<void> {
   const protectionWindowStart = protectionWindowStartIso(user?.duplicateCallProtectionDays ?? 1);
   const userCeiling = user?.maxConcurrentCalls ?? 3;
   for (let i = startIdx; i < entry.contacts.length && started < slots; i++) {
+    // Döngü içindeki await'ler (DNC/soğuma sorguları) sırasında kampanya duraklatılmış
+    // olabilir (kullanıcı ya da sağlayıcı sigortası) — duraklamadan SONRA yeni arama açma.
+    if (entry.paused || !entry.running) break;
     const c = entry.contacts[i];
     const retryDue = c.status === 'tekrar-planlandı' && !!c.nextRetryAt && new Date(c.nextRetryAt) <= new Date();
     if (c.status !== 'bekliyor' && !retryDue) continue;
