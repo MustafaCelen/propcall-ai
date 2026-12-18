@@ -198,7 +198,11 @@ const P = { noAns: '+905000000101', busy: '+905000000102', sip: '+905000000103',
   check(byPhone(P.noAns).status === 'tekrar-planlandı' && near(byPhone(P.noAns).nextRetryAt, 120), 'yeni turda cevapsız → yine 120 dk sonra planlandı (kural yeniden işledi)');
 
   console.log('\n[7] Sağlayıcı hatası sigortası (ayrı kampanya, tavan 1 deneme)');
+  // İlk kampanyanın hâlâ 'arıyor' görünen sahte aramaları kullanıcı tavanını (3)
+  // doldurmasın — önce onu motordan ve DB'den tamamen kaldır.
   await campaign.campaignStop(uat.id, campId).catch(() => {});
+  hooks.engines.delete(campId);
+  await pool.query(`DELETE FROM campaigns WHERE id = $1 AND user_id = $2`, [campId, uat.id]);
   const PV = { a: '+905000000201', b: '+905000000202', c: '+905000000203' };
   const camp2 = await campaign.campaignLoad(
     uat.id,
@@ -253,8 +257,6 @@ const P = { noAns: '+905000000101', busy: '+905000000102', sip: '+905000000103',
   await pool.query(`DELETE FROM campaigns WHERE id = $1 AND user_id = $2`, [camp2, uat.id]);
 
   console.log('\n[8] Temizlik');
-  hooks.engines.delete(campId);
-  await pool.query(`DELETE FROM campaigns WHERE id = $1 AND user_id = $2`, [campId, uat.id]);
   await pool.query(`DELETE FROM calls WHERE vapi_call_id LIKE 'fake_%'`);
   const left = (await pool.query(`SELECT COUNT(*)::int n FROM calls WHERE vapi_call_id LIKE 'fake_%'`)).rows[0].n;
   check(left === 0, 'sahte arama satırları silindi');
