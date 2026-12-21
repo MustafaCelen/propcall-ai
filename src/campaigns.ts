@@ -19,21 +19,33 @@ import { CallSummary } from './types';
 // meşgul → 30 dk, geçici hat hatası → 15 dk, aynı kişiye günde en fazla 2 otomatik
 // tekrar; denemeler arası en az 15 dk. Tek kaynak: server.ts clamp'leri, campaigns.ts
 // DB varsayılanları ve campaign.ts motoru buradan okur.
+// 2026-12-21 (Mustafa, Mehtap kampanyası sonrası): açmayan/reddeden kişiyi aynı gün
+// tekrar tekrar aramak spam algısı yaratıyordu — 52 kişi 4+ kez, 284 kişi aynı gün
+// 2+ kez çevrilmişti. Yeni kural: toplam 2 deneme (1 tekrar), günde en fazla 1,
+// tekrar en erken 4 saat sonra (günlük tavanla fiilen ertesi gün); "Yeniden çalıştır"
+// dahil kişi başına ömür boyu en fazla LIFETIME_DIAL_CAP çevirme.
 export const RETRY_DEFAULTS = {
-  maxAttempts: 3,
-  delayMinutes: 120,
-  busyDelayMinutes: 30,
+  maxAttempts: 2,
+  delayMinutes: 240,
+  busyDelayMinutes: 240,
   transientDelayMinutes: 15,
-  dailyCap: 2,
+  dailyCap: 1,
 } as const;
 export const RETRY_LIMITS = {
-  maxAttempts: { min: 1, max: 5 },
-  delayMinutes: { min: 15, max: 1440 },
-  busyDelayMinutes: { min: 15, max: 1440 },
-  dailyCap: { min: 1, max: 3 },
+  maxAttempts: { min: 1, max: 3 },
+  delayMinutes: { min: 60, max: 1440 },
+  busyDelayMinutes: { min: 60, max: 1440 },
+  dailyCap: { min: 1, max: 1 },
 } as const;
+// Aynı kampanyada aynı kişiye (tüm turlar, "Yeniden çalıştır" dahil) toplam çevirme tavanı.
+// Yalnızca otomatik tekrar ve yeniden çalıştırmayı sınırlar; danışmanın tek tek "📞 Ara"sı
+// kampanya motorundan geçmez. Geçici hat/sağlayıcı hatası çevirmeleri hakkı yemez.
+export const LIFETIME_DIAL_CAP = 3;
+export function totalDials(c: { attemptCount?: number; priorAttempts?: number }): number {
+  return (c.attemptCount ?? 0) + (c.priorAttempts ?? 0);
+}
 
-export type SkipKind ='dnc' | 'duplicate' | 'call-limit' | 'answered-limit' | 'stopped' | 'invalid-phone';
+export type SkipKind ='dnc' | 'duplicate' | 'call-limit' | 'answered-limit' | 'stopped' | 'invalid-phone' | 'attempt-cap';
 
 // Hangi atlama türü kuyruğa geri alınabilir? Sayısal limitler ve durdurma geri
 // alınabilir (danışman limiti yükseltir ya da kampanyayı sürdürür); ret listesi ve
@@ -48,6 +60,7 @@ export const SKIP_KIND_RESUMABLE: Record<SkipKind, boolean> = {
   // Numara gercekten bozuksa (CSV'den eksik/fazla haneli gelmis) 'Tekrar Dene'
   // ayni 400 hatasini tekrar tekrar alirdi -- kurtarilamaz.
   'invalid-phone': false,
+  'attempt-cap': false, // ömür boyu çevirme tavanı — geri alınsa yine takılır
 };
 
 // Sayısal limit kaynaklı atlamalar — limit yükseltilince kurtarılacak olanlar.

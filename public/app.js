@@ -3167,7 +3167,9 @@ function retryDelayLabel(minutes) {
   return minutes + ' dakika';
 }
 // Varsayılanlar sunucuyla birebir (src/campaigns.ts RETRY_DEFAULTS).
-const RETRY_UI_DEFAULTS = { maxAttempts: 3, delayMinutes: 120, busyDelayMinutes: 30, dailyCap: 2 };
+const RETRY_UI_DEFAULTS = { maxAttempts: 2, delayMinutes: 240, busyDelayMinutes: 240, dailyCap: 1 };
+// Kampanya başına kişi tavanı (sunucu: campaigns.ts LIFETIME_DIAL_CAP) — "Yeniden çalıştır" dahil.
+const LIFETIME_DIAL_CAP_UI = 3;
 function retryRuleSentence(maxAttempts, delayMinutes, busyDelayMinutes, dailyCap) {
   if (maxAttempts <= 1) {
     return 'Her kişi yalnızca 1 kez aranır. Cevapsız ve meşgul çıkanlar öyle kalır; kampanya bitince "Yeniden çalıştır" ile toplu tekrar arayabilirsiniz.';
@@ -3178,7 +3180,7 @@ function retryRuleSentence(maxAttempts, delayMinutes, busyDelayMinutes, dailyCap
     : '';
   return 'Cevapsız çıkan kişi ' + retryDelayLabel(delayMinutes) + ', meşgul çıkan ' + retryDelayLabel(busyDelayMinutes) +
     ' sonra otomatik tekrar aranır — ' + extra + ' kez daha, toplam en fazla ' + maxAttempts + ' deneme.' + gunluk +
-    ' Görüşülen kişi bir daha aranmaz. Tekrar aramalar arama saatlerinize uyar; saat dışına düşerse ilk uygun saatte yapılır.';
+    ' Görüşülen kişi bir daha aranmaz. "Yeniden çalıştır" dahil aynı kişi bu kampanyada en fazla ' + LIFETIME_DIAL_CAP_UI + ' kez çevrilir. Tekrar aramalar arama saatlerinize uyar; saat dışına düşerse ilk uygun saatte yapılır.';
 }
 function readRetrySettingsFromForm() {
   const num = (id, def) => { const v = parseInt(($(id) && $(id).value) || '', 10); return v > 0 ? v : def; };
@@ -3433,6 +3435,7 @@ function resolveCampaignStatusTag(c) {
       'call-limit':     '🔒 Limit Doldu',
       'answered-limit': '🔒 Hedef Doldu',
       'stopped':        '⏹ Durduruldu',
+      'attempt-cap':    '🔁 Deneme Hakkı Doldu',
     }[c.skipKind] || '🔒 Atlandı';
     return '<span class="ctag ct-skip" title="' + esc(c.skipReason || '') + '">' + skipLabel + '</span>';
   }
@@ -4134,7 +4137,7 @@ function renderCampaignDetail(data) {
   // Atlanan kişilerin sebep kırılımı — "neden bu kişiler aranmadı" sorusunun
   // cevabı. Kurtarılabilir olanları (limit/durdurma) kalıcı olanlardan (ret listesi,
   // tekrar-arama koruması) ayırır ki danışman hangi adımı atacağını bilsin.
-  const skipCounts = { 'call-limit':0, 'answered-limit':0, stopped:0, dnc:0, duplicate:0 };
+  const skipCounts = { 'call-limit':0, 'answered-limit':0, stopped:0, dnc:0, duplicate:0, 'attempt-cap':0 };
   (c.contacts || []).forEach(x => {
     if (x.status === 'başarısız' && x.skipKind && skipCounts[x.skipKind] !== undefined) skipCounts[x.skipKind]++;
   });
@@ -4142,6 +4145,7 @@ function renderCampaignDetail(data) {
     'call-limit':     { label: 'Arama limiti doldu',        hint: 'Limiti açıp devam edebilirsiniz' },
     'answered-limit': { label: 'Görüşme hedefi doldu',      hint: 'Hedefi yükseltip devam edebilirsiniz' },
     stopped:          { label: 'Kampanya durduruldu',       hint: 'Devam Et ile kaldığınız yerden sürdürün' },
+    'attempt-cap':    { label: 'Deneme hakkı doldu',        hint: 'Kişi başına en fazla ' + LIFETIME_DIAL_CAP_UI + ' arama; spam algısı olmasın diye tekrar aranmaz' },
     dnc:              { label: 'Ret listesinde',            hint: 'Bu kişiler tekrar aranamaz' },
     duplicate:        { label: 'Yakın zamanda zaten arandı', hint: 'Tekrar arama koruması' },
   };

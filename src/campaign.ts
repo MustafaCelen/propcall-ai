@@ -33,7 +33,7 @@ import {
   CampaignContact, CampaignRecord, CampaignStatus, SkipKind, PauseReason,
   createCampaign, getAllActiveCampaigns, getCampaign, isSkipResumable, isLimitSkip,
   saveCampaignContacts, setCampaignStatus, updateCampaignSettings, deleteCampaignRecord,
-  RETRY_DEFAULTS,
+  RETRY_DEFAULTS, LIFETIME_DIAL_CAP, totalDials,
 } from './campaigns';
 
 export type { PauseReason } from './campaigns';
@@ -1049,7 +1049,11 @@ function applyOutcome(
   // geçici bir SIP/altyapı hatasıysa (yukarı bkz.) VE hâlâ deneme hakkı varsa, terminal
   // durumda bırakmak yerine bir süre sonra tekrar aranmak üzere kuyruğa geri koy.
   const isTransientFailure = c.status === 'başarısız' && !!endedReason && TRANSIENT_FAILURE_PATTERN.test(endedReason);
-  const attemptsLeft = entry.retryMaxAttempts > 1 && (c.attemptCount ?? 1) < entry.retryMaxAttempts;
+  // Ömür boyu tavana ulaşan kişi için tekrar PLANLANMAZ (sonra zaten atlanırdı; "tekrar
+  // aranacak" diye gösterip aramamak danışmanı yanıltır).
+  const attemptsLeft = entry.retryMaxAttempts > 1
+    && (c.attemptCount ?? 1) < entry.retryMaxAttempts
+    && totalDials(c) < LIFETIME_DIAL_CAP;
   // Hat hatası: toplam deneme hakkı dolmuş olsa bile birkaç ek tekrar tanınır — aksi
   // halde operatörün anlık arızası kişiyi kalıcı "Hata" yapıyordu (17.12.2026: 17 kişi).
   const transientExtra = isTransientFailure && !attemptsLeft && (c.transientRetries ?? 0) < TRANSIENT_EXTRA_RETRIES;
@@ -1615,6 +1619,18 @@ async function fillQueueInner(entry: CampaignEngineEntry): Promise<void> {
     const c = entry.contacts[i];
     const retryDue = c.status === 'tekrar-planlandı' && !!c.nextRetryAt && new Date(c.nextRetryAt) <= new Date();
     if (c.status !== 'bekliyor' && !retryDue) continue;
+
+    // Ömür boyu çevirme tavanı (tüm turlar): bu kişi bu kampanyada zaten
+    // LIFETIME_DIAL_CAP kez çevrildiyse ne otomatik tekrar ne "Yeniden çalıştır" onu
+    // bir daha aramaz — açmayan/reddeden kişiyi 4-5 kez aramak spam algısı yaratıyordu.
+    if (totalDials(c) >= LIFETIME_DIAL_CAP) {
+      c.status        = 'başarısız';
+      c.nextRetryAt   = null;
+      c.skipReason    = `Bu kampanyada ${totalDials(c)} kez arandı — kişi başına en fazla ${LIFETIME_DIAL_CAP} deneme; tekrar aranmadı.`;
+      c.skipKind      = 'attempt-cap';
+      reconciledAny = true;
+      continue;
+    }
 
     // Günlük tavan yalnızca OTOMATİK tekrarlara uygulanır — danışmanın bilinçli
     // "Yeniden çalıştır"ı (status 'bekliyor') bugün hemen aranır. Tavana takılan

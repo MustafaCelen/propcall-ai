@@ -183,19 +183,28 @@ const P = { noAns: '+905000000101', busy: '+905000000102', sip: '+905000000103',
   check(byPhone(P.noAns).attemptCount === 3 && !byPhone(P.noAns).nextRetryAt, 'attemptCount=3, yeni plan yok');
   check(CUR().status === 'completed' && !CUR().running, 'kampanya tamamlandı');
 
-  console.log('\n[6] Yeniden çalıştır (ulaşılamayanlar): sayaç sıfırlanır, hemen çevrilir, kural yeniden işler');
+  console.log('\n[6] Yeniden çalıştır (ulaşılamayanlar): ömür boyu tavan (3) dolan kişi BİR DAHA çevrilmez');
   const { requeued } = await campaign.campaignRerun(uat.id, campId, 'unreachable');
-  const before4 = dialCount;
-  await waitUntil(() => dialCount >= before4 + 3, 'yeniden çalıştır çevirmeleri'); await settle();
+  await settle();
   check(requeued === 3, '3 kişi kuyruğa alındı');
   const r = byPhone(P.noAns);
-  check(r.priorAttempts === 3 && r.attemptCount === 1 && r.attemptTimes.length === 4, 'priorAttempts=3, bu tur attemptCount=1, toplam 4 çevirme');
-  check(r.status === 'arıyor', 'günlük tavana rağmen (bugün 3 çevirme) elle yeniden çalıştırma hemen aradı');
+  check(dialCount === before3 + 3, 'kimse çevrilmedi — 3 kişinin de 3 çevirmesi vardı');
+  check(r.status === 'başarısız' && r.skipKind === 'attempt-cap' && /en fazla 3 deneme/.test(r.skipReason || ''), 'tavan dolan kişi "attempt-cap" ile atlandı, sebebi yazıldı');
+  check(r.priorAttempts === 3 && r.attemptCount === 0 && r.attemptTimes.length === 3, 'priorAttempts=3, yeni tur çevirmesi yok');
   check(byPhone(P.ok).status === 'tamamlandı' && dialedFor(P.ok).length === 1, 'görüşülen kişi yeniden çalıştırmada aranmadı');
   check(byPhone(P.cool).status === 'başarısız' && dialedFor(P.cool).length === 0, 'soğumadaki numara yeniden çalıştırmada da aranmadı');
-  await ended(P.noAns, 'no-answer', 'customer-did-not-answer');
-  await settle();
-  check(byPhone(P.noAns).status === 'tekrar-planlandı' && near(byPhone(P.noAns).nextRetryAt, 120), 'yeni turda cevapsız → yine 120 dk sonra planlandı (kural yeniden işledi)');
+  check(!campaigns.isSkipResumable(r), 'attempt-cap kurtarılamaz (Hatalıları tekrar dene almaz)');
+  // Tavanın altında kalan kişi için otomatik tekrar da tavanı aşacaksa PLANLANMAZ:
+  // 2 çevirmeli kişi 3. kez çevrilip cevapsız kalınca 'tekrar-planlandı' yerine nihai 'cevapsız'.
+  const twoDials = byPhone(P.ok); // görüşülen, 1 çevirme — tavana en uzak örnek; sayaçla kuralı sür
+  twoDials.status = 'bekliyor'; twoDials.result = null; twoDials.attemptCount = 0; twoDials.priorAttempts = 2;
+  CUR().retryMaxAttempts = 3; CUR().retryDailyCap = 3;
+  CUR().running = true; CUR().paused = false; CUR().status = 'running'; // [6] atlamalarla tamamlanmış olabilir
+  const before5 = dialCount;
+  await hooks.fillQueue(CUR()); await waitUntil(() => dialCount >= before5 + 1, '3. çevirme'); await settle();
+  check(dialCount === before5 + 1, 'tavan altındaki kişi (2 çevirme) bir kez daha çevrildi');
+  await ended(P.ok, 'no-answer', 'customer-did-not-answer'); await settle();
+  check(byPhone(P.ok).status === 'cevapsız' && !byPhone(P.ok).nextRetryAt, '3. çevirme cevapsız → tavan dolduğu için tekrar PLANLANMADI, nihai cevapsız');
 
   console.log('\n[7] Sağlayıcı hatası sigortası (ayrı kampanya, tavan 1 deneme)');
   // İlk kampanyanın hâlâ 'arıyor' görünen sahte aramaları kullanıcı tavanını (3)
