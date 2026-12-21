@@ -106,7 +106,7 @@ import {
   getDebtAmount, getDebtDetails, verifyWebhookAuthToken, ensureWebhookRegistered,
   findPendingTopup, cleanupStalePendingTopups, healPaidPendingTopups,
 } from './fonzip';
-import { hashPassword, verifyPassword, login, logout, getSessionUser, requireUserAuth, requireAdmin, requireManager, CURRENT_TERMS_VERSION, cleanupExpiredSessions, getSessionIdFromRequest, createSessionForUser } from './auth';
+import { hashPassword, verifyPassword, login, logout, getSessionUser, requireUserAuth, requireAdmin, requireManager, CURRENT_TERMS_VERSION, cleanupExpiredSessions, getSessionIdFromRequest, createSessionForUser, registerBearerResolver } from './auth';
 import krbRouter, { setKrbBroadcaster, renderSharedReport } from './krb/routes';
 import { canSeeCosts, stripCostFields } from './costVisibility';
 import { getFunnelReport, getTeamOverview, buildMorningSummaryText, runMorningSummaries } from './reports';
@@ -277,6 +277,18 @@ const ssoDeps: SsoDeps | null = SSO_ENABLED ? {
 } : null;
 if (SSO_ENABLED) {
   console.log(`[SSO] Açık — issuer ${SSO_SUPABASE_URL}/auth/v1, origins: ${SSO_ALLOWED_ORIGINS.join(', ') || '(yok)'}, autoProvision=${ssoDeps!.autoProvision}, trustRoleClaim=${ssoDeps!.trustRoleClaim}`);
+  // Karat'ın yerli ekranları: çerez yerine "Authorization: Bearer <Supabase JWT>" ile
+  // tüm requireUserAuth uçları kullanılabilir (bkz. auth.ts resolveBearer). Geçersiz
+  // jeton sessizce "oturum yok" (401) sayılır; SsoError ayrıntısı loglanmaz (gürültü).
+  registerBearerResolver(async (token) => {
+    try {
+      const { user } = await resolveSsoUser(token, ssoDeps!);
+      return user;
+    } catch (err) {
+      if (!(err instanceof SsoError)) console.error('[SSO] Bearer çözümleme hatası:', err);
+      return null;
+    }
+  });
 }
 
 app.options('/api/auth/sso', ssoCors);

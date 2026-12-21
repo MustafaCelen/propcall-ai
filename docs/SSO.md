@@ -79,6 +79,22 @@ yine de **Karat ve PropCall'ın aynı registrable domain'in alt alanlarında olm
 Not: jeton URL'de taşındığı için tarayıcı geçmişine/proxy loglarına düşebilir.
 Jeton 1 saat ömürlü olduğundan risk sınırlıdır; mümkünse Akış 1'i tercih edin.
 
+## Akış 3 — Bearer jeton ile API (Karat yerli ekranları / mobil)
+
+Karat'ın kendi ekranları (Capacitor uygulaması dahil) PropCall API'sini çerez
+almadan, her istekte `Authorization: Bearer <Supabase access token>` başlığıyla
+çağırabilir. `requireUserAuth`/`requireManager` çerez yoksa bu başlığa bakar
+(`src/auth.ts` → `resolveBearer`), jetonu SSO doğrulayıcısından geçirir ve aynı
+kullanıcı çözümleme/otomatik hesap açma kuralını uygular. Doğrulanan jeton 60 sn
+bellekte tutulur. Geçersiz/süresi dolmuş jeton → 401 `not_authenticated`.
+
+- Global `cors()` credentials taşımadığı için Bearer isteği her origin'den
+  yapılabilir (SSO_ALLOWED_ORIGINS yalnızca çerezli `POST /api/auth/sso` için).
+- Terms kapısı aynen geçerlidir: kullanıcı şartları kabul etmediyse 403
+  `terms_not_accepted` döner; Karat ekranı bu durumda `POST /api/terms/accept`
+  çağırmalı (ya da kullanıcıyı PropCall web'e yönlendirmeli).
+- Örnek: `GET /api/campaigns` → danışmanın kampanya listesi; `GET /api/campaign?campaignId=…`.
+
 ## Kullanıcı çözümleme ve otomatik hesap açma
 
 1. Jeton doğrulanır (JWKS → başarısızsa ve `SUPABASE_JWT_SECRET` varsa HS256).

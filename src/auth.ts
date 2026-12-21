@@ -135,9 +135,42 @@ export async function logout(req: Request, res: Response): Promise<void> {
   }
 }
 
+// ─── Bearer (Karat / mobil) ────────────────────────────────────────────────
+// Karat uygulaması PropCall API'sini çerezsiz, "Authorization: Bearer <Supabase JWT>"
+// ile çağırır (yerli mobil ekranlar). Jeton doğrulama ve kullanıcı çözümleme (gerekirse
+// otomatik hesap açma) SSO katmanındadır; server.ts açılışta buraya kaydeder.
+// Doğrulanan jeton kısa süre bellekte tutulur — her API isteğinde JWKS/DB turu dönmesin.
+type BearerResolver = (token: string) => Promise<UserRow | null>;
+let bearerResolver: BearerResolver | null = null;
+const BEARER_CACHE_TTL_MS = 60_000;
+const bearerCache = new Map<string, { userId: string; exp: number }>();
+
+export function registerBearerResolver(fn: BearerResolver): void {
+  bearerResolver = fn;
+}
+
+async function resolveBearer(req: Request): Promise<UserRow | null> {
+  if (!bearerResolver) return null;
+  const h = req.headers.authorization;
+  if (!h || !h.startsWith('Bearer ')) return null;
+  const token = h.slice(7).trim();
+  if (!token || token.length > 8192) return null;
+
+  const hit = bearerCache.get(token);
+  if (hit && hit.exp > Date.now()) {
+    const u = await getUserById(hit.userId);
+    return u && u.isActive ? u : null;
+  }
+  const user = await bearerResolver(token);
+  if (!user) return null;
+  if (bearerCache.size > 5000) bearerCache.clear();
+  bearerCache.set(token, { userId: user.id, exp: Date.now() + BEARER_CACHE_TTL_MS });
+  return user;
+}
+
 async function resolveSession(req: Request): Promise<UserRow | null> {
   const sid = req.cookies?.[COOKIE_NAME];
-  if (!sid) return null;
+  if (!sid) return resolveBearer(req);
 
   const { rows } = await pool.query('SELECT user_id, expires_at FROM user_sessions WHERE id = $1', [sid]);
   const row = rows[0];
