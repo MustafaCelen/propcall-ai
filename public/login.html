@@ -9,24 +9,80 @@
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" />
   <link rel="stylesheet" href="style.css" />
   <style>
+    /* Login sayfasina ozel duzen; paylasilan .adm-* siniflarina dokunulmaz. */
     html,body{height:100%}
-    body{background:var(--bg);min-height:100vh;display:flex;align-items:center;justify-content:center;padding:20px}
-    .adm-wrap{width:100%;max-width:380px}
+    body{min-height:100vh;display:flex;background:var(--bg);padding:0}
+    .lg-split{display:flex;width:100%;min-height:100vh}
+    .lg-brand{flex:0 0 44%;max-width:520px;background:#1A1A1A;color:#EDEDED;display:flex;flex-direction:column;justify-content:space-between;padding:48px 44px}
+    .lg-brand-top{display:flex;align-items:center;gap:14px}
+    .lg-logo{width:46px;height:46px;background:var(--primary);border-radius:12px;display:flex;align-items:center;justify-content:center;flex:0 0 auto}
+    .lg-logo svg{width:22px;height:22px}
+    .lg-name{font-family:'Space Grotesk',var(--font);font-size:21px;font-weight:700;color:#FFFFFF;letter-spacing:.01em}
+    .lg-mid{margin:40px 0}
+    .lg-tagline{font-family:'Space Grotesk',var(--font);font-size:28px;font-weight:600;line-height:1.3;color:#FFFFFF;max-width:360px}
+    .lg-points{list-style:none;margin:28px 0 0;padding:0;display:flex;flex-direction:column;gap:14px}
+    .lg-points li{display:flex;align-items:flex-start;gap:10px;font-size:14px;color:#A1A1A1;line-height:1.5}
+    .lg-points li::before{content:"";width:6px;height:6px;border-radius:999px;background:var(--primary);margin-top:7px;flex:0 0 auto}
+    .lg-office{font-size:12px;color:#7C7C7C;letter-spacing:.06em;text-transform:uppercase}
+    .lg-pane{flex:1;display:flex;align-items:center;justify-content:center;padding:32px 20px}
+    .lg-box{width:100%;max-width:360px}
+    .lg-h1{font-family:'Space Grotesk',var(--font);font-size:24px;font-weight:700;color:var(--tx);margin:0 0 6px}
+    .lg-sub{font-size:13.5px;color:var(--tx2);margin:0 0 26px}
+    .lg-field{margin-bottom:14px}
+    .lg-label{display:block;font-size:12.5px;font-weight:600;color:var(--tx2);margin-bottom:6px}
+    .lg-box .adm-btn-block{margin-top:6px;padding:12px 20px;border-radius:10px}
+    .lg-mobile-brand{display:none}
+    @media (max-width: 860px){
+      .lg-brand{display:none}
+      .lg-mobile-brand{display:flex;align-items:center;gap:12px;margin-bottom:26px}
+      .lg-mobile-brand .lg-name{color:var(--tx)}
+    }
   </style>
 </head>
 <body>
-<div class="adm-wrap">
-  <div class="adm-header">
-    <div class="adm-logo">📞</div>
-    <div class="adm-title">PropCall AI</div>
-    <div class="adm-sub">Danışman girişi</div>
-  </div>
-  <div class="adm-card adm-form">
-    <input type="email" id="emailInput" placeholder="E-posta" autocomplete="username" />
-    <input type="password" id="pwInput" placeholder="Şifre" autocomplete="current-password" />
-    <button class="adm-btn-block" id="btnLogin">Giriş Yap</button>
-    <div class="adm-warn" id="loginErr" style="text-align:center;margin-top:10px;margin-bottom:0"></div>
-  </div>
+<div class="lg-split">
+  <aside class="lg-brand">
+    <div class="lg-brand-top">
+      <div class="lg-logo" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.127.96.361 1.903.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.907.339 1.85.573 2.81.7A2 2 0 0 1 22 16.92z"/></svg>
+      </div>
+      <div class="lg-name">PropCall AI</div>
+    </div>
+    <div class="lg-mid">
+      <div class="lg-tagline">Yapay zekâ destekli sesli arama asistanı</div>
+      <ul class="lg-points">
+        <li>Toplu arama kampanyaları ve otomatik randevu takibi</li>
+        <li>Görüşme özetleri, transkriptler ve huni raporları</li>
+        <li>KRB değerleme ve paylaşılabilir PDF raporlar</li>
+      </ul>
+    </div>
+    <div class="lg-office">KW Platin &amp; Karma</div>
+  </aside>
+
+  <main class="lg-pane">
+    <div class="lg-box">
+      <div class="lg-mobile-brand">
+        <div class="lg-logo" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.127.96.361 1.903.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.907.339 1.85.573 2.81.7A2 2 0 0 1 22 16.92z"/></svg>
+        </div>
+        <div class="lg-name">PropCall AI</div>
+      </div>
+      <h1 class="lg-h1">Tekrar hoş geldin</h1>
+      <p class="lg-sub">Danışman hesabınla giriş yap.</p>
+      <div class="adm-card adm-form">
+        <div class="lg-field">
+          <label class="lg-label" for="emailInput">E-posta</label>
+          <input type="email" id="emailInput" placeholder="ornek@kwplatin.com" autocomplete="username" />
+        </div>
+        <div class="lg-field">
+          <label class="lg-label" for="pwInput">Şifre</label>
+          <input type="password" id="pwInput" placeholder="••••••••" autocomplete="current-password" />
+        </div>
+        <button class="adm-btn-block" id="btnLogin">Giriş Yap</button>
+        <div class="adm-warn" id="loginErr" style="text-align:center;margin-top:10px;margin-bottom:0"></div>
+      </div>
+    </div>
+  </main>
 </div>
 <script>
   const $ = id => document.getElementById(id);
