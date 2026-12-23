@@ -6,8 +6,8 @@ import { importClosings, closingStats, ClosingRow } from './closings';
 import { DEFAULT_OFFICE_ID } from './schema';
 import { requestOtp, connectWithCode, disconnect, connectionStatus, fetchComparables, normalizeTrPhone, FizbotError } from './fizbot';
 import { validateSubject, createSubject, updateSubject, getSubject, listSubjects, comparablesForSubject } from './subjects';
-import { valuate, EngineComparable, median, usableM2 } from './engine';
-import { getIndexSeries, SERIES_ISTANBUL, buildMarketSnapshot } from './index';
+import { degerle, medyan, Emsal, Islem, KonuMulk, MulkTipi, Secenekler } from './kabuller';
+import { buildMarketSnapshot } from './index';
 import { saveReport, getReport, listReports, getReportByToken, renderReportHtml } from './report';
 import pool from '../db';
 
@@ -121,42 +121,90 @@ router.post('/subjects/:id/comparables/fetch', requireUserAuth, json, async (req
 });
 
 // ─── Değerleme ───────────────────────────────────────────────────────────────
-// Havuzdaki emsaller (alan içi) + endeks + çapraz referanslar → motor. selectedIds null ise otomatik seçim.
-async function runValuation(userId: string, s: any, body: any) {
+// "Değerleme kabulleri v1.0" motoru (kabuller.ts, docs/DEGERLEME_KABULLERI_V1.md): havuzdaki
+// emsaller (alan içi) → degerle(). Eski motorun (engine.ts) endeks (KFE) düzeltmesi, sinyal
+// ağırlıkları, şerefiye, güven harfi ve liste fiyatı üçlüsü belgede YOK — değerleme yolundan
+// çıkarıldı. Çapraz referanslar ve piyasa görünümü yalnız bilgilendirmedir, hesabı etkilemez.
+
+// Konu mülkün 'durum' sütunu ('sifir'|'yenilenmis'|'iyi'|'eski') → motorun yapı durumu metni
+// (kabuller.yapiDerecesi bu metinleri §4 derecesine çevirir: 0,5 · 1,5 · 2,5 · 4).
+const YAPI_DURUMU_ESLEME: Record<string, string> = {
+  sifir: 'yeni', yenilenmis: 'yenilenmiş', iyi: 'iyi', eski: 'yenileme gerekiyor',
+};
+
+// DB emsali → motor emsali. §1: fiyatı ya da m²'si olmayan ilan listeye alınmaz (m² = brüt; yoksa net × 1,30).
+function dbToEmsal(c: any): Emsal | null {
+  const m2 = c.brut_m2 ?? (c.net_m2 != null ? Math.round(c.net_m2 * 1.3) : null);
+  if (m2 == null || !(m2 > 0) || c.price == null) return null;
+  return {
+    id: c.id, fiyat: Number(c.price), m2,
+    durum: c.tenure === 'rent' ? 'kiralik_ilan' : c.kind === 'sold' ? 'gerceklesen_satis' : 'satilik_ilan',
+    tip: c.property_type ?? null, mahalle: c.mahalle ?? null, oda: c.oda ?? null, kat: c.kat ?? null,
+    bina_kat_sayisi: c.toplam_kat ?? null, bina_yasi: c.bina_yasi ?? null,
+    kaynak: c.portal ?? null, tarih: c.price_date ?? null, devren: c.devren ?? null, link: c.source_url ?? null,
+    lat: c.lat ?? null, lng: c.lng ?? null, site: c.site ?? null, asansor: c.asansor ?? null, otopark: c.otopark ?? null,
+  };
+}
+
+const idDizisi = (v: unknown): string[] | undefined => (Array.isArray(v) ? v.map(String) : undefined);
+
+async function runValuation(s: any, body: any) {
   const pool_ = await comparablesForSubject(s);
-  const portals = Array.isArray(body?.portals) && body.portals.length ? new Set<string>(body.portals.map(String)) : null;
-  const comps: EngineComparable[] = pool_
-    .filter(c => !portals || !c.portal_id || portals.has(String(c.portal_id)))
-    .map(c => ({ id: c.id, kind: c.kind, lat: c.lat, lng: c.lng, mahalle: c.mahalle, net_m2: c.net_m2, brut_m2: c.brut_m2, oda: c.oda, kat: c.kat, toplam_kat: c.toplam_kat,
-      bina_yasi: c.bina_yasi, asansor: c.asansor, otopark: c.otopark, site: c.site, price: Number(c.price), first_price: c.first_price != null ? Number(c.first_price) : null,
-      price_date: typeof c.price_date === 'string' ? c.price_date : new Date(c.price_date).toISOString(), days_on_market: c.days_on_market,
-      fz_pricing_ratio_pct: c.fz_pricing_ratio_pct != null ? Number(c.fz_pricing_ratio_pct) : null, fz_price_change_pct: c.fz_price_change_pct != null ? Number(c.fz_price_change_pct) : null }));
-  const index = await getIndexSeries(SERIES_ISTANBUL);
-  const crossRefs: Array<{ name: string; tlM2: number | null }> = [];
-  const activeTl = comps.filter(c => c.kind === 'active').map(c => { const m2 = usableM2(c); return m2 ? c.price / m2 : null; }).filter((v): v is number => v != null);
-  crossRefs.push({ name: 'Alandaki aktif ilan medyanı (₺/m²)', tlM2: median(activeTl) });
+  const emsaller = pool_.map(dbToEmsal).filter((e): e is Emsal => e != null);
+
+  const konu: KonuMulk = {
+    islem: (s.islem ?? 'satilik') as Islem, tip: (s.tip ?? 'konut') as MulkTipi,
+    mahalle: s.mahalle, net_m2: s.net_m2, brut_m2: s.brut_m2,
+    alanlar: s.alanlar ?? null, oda: s.oda, kat: s.kat, bina_kat_sayisi: s.toplam_kat,
+    bina_yasi: s.bina_yasi, yapi_durumu: s.durum ? YAPI_DURUMU_ESLEME[s.durum] ?? s.durum : null,
+    lat: s.lat, lng: s.lng, site: s.site, asansor: s.asansor, otopark: s.otopark,
+    duzeltme: s.duzeltme != null ? Number(s.duzeltme) : 0,           // NUMERIC pg'den metin döner
+    pazarlik: s.pazarlik != null ? Number(s.pazarlik) : null,        // NULL = §2 varsayılan tablosu
+  };
+
+  // Gövde: secim ('kural'|'benzer12'), ortalamaYontemi ('ortalama'|'medyan'), elleSecilen /
+  // elleCikarilan (emsal id dizileri). Eski motorun alanları (premiumPct, selectedIds, portals,
+  // params, premiumNote…) gelirse kırılmadan yok sayılır.
+  const secenekler: Secenekler = {
+    simdi: new Date(),
+    secim: body?.secim === 'benzer12' ? 'benzer12' : 'kural',
+    ortalamaYontemi: body?.ortalamaYontemi === 'medyan' ? 'medyan' : 'ortalama',
+    elleSecilen: idDizisi(body?.elleSecilen),
+    elleCikarilan: idDizisi(body?.elleCikarilan),
+  };
+  const degerleme = degerle(konu, emsaller, secenekler);
+
+  // Çapraz referanslar — hesap DIŞI bilgilendirme, motor sonucunu etkilemez.
+  const crossChecks: Array<{ name: string; tlM2: number | null }> = [];
+  const aktifTl = pool_
+    .filter(c => c.kind === 'active' && c.tenure !== 'rent')
+    .map(c => { const m2 = c.brut_m2 ?? (c.net_m2 != null ? c.net_m2 * 1.3 : null); return m2 ? Number(c.price) / m2 : null; })
+    .filter((v): v is number => v != null);
+  const aktifMed = medyan(aktifTl);
+  crossChecks.push({ name: 'Alandaki aktif satılık ilan medyanı (₺/m²)', tlM2: aktifMed != null ? Math.round(aktifMed) : null });
   if (s.ilce) {
     const { rows } = await pool.query(`SELECT percentile_cont(0.5) WITHIN GROUP (ORDER BY tl_m2) med, COUNT(tl_m2)::int n FROM krb_closings
       WHERE office_id=$1 AND kind='sale' AND property_type='daire' AND tl_m2 IS NOT NULL AND ilce ILIKE $2 AND sale_month >= (CURRENT_DATE - INTERVAL '6 months')`, [DEFAULT_OFFICE_ID, s.ilce]);
-    if (rows[0]?.n >= 5) crossRefs.push({ name: `Ofis kapanışları ${s.ilce} son 6 ay (${rows[0].n} satış)`, tlM2: Math.round(Number(rows[0].med)) });
+    if (rows[0]?.n >= 5) crossChecks.push({ name: `Ofis kapanışları ${s.ilce} son 6 ay (${rows[0].n} satış)`, tlM2: Math.round(Number(rows[0].med)) });
   }
-  const premium = Number(body?.premiumPct ?? 0);
-  const premiumPct = Number.isFinite(premium) ? Math.max(-0.3, Math.min(0.3, premium)) : 0;
-  const selectedIds = Array.isArray(body?.selectedIds) ? body.selectedIds.map(String) : null;
-  const valuation = valuate(
-    { lat: s.lat, lng: s.lng, net_m2: s.net_m2, mahalle: s.mahalle, oda: s.oda, kat: s.kat, toplam_kat: s.toplam_kat, bina_yasi: s.bina_yasi, asansor: s.asansor, otopark: s.otopark, site: s.site, cephe: s.cephe },
-    comps, { selectedIds, premiumPct, index, crossRefs, params: body?.params && typeof body.params === 'object' ? body.params : undefined });
-  return { valuation, indexAvailable: !!index, comparables: pool_, inputs: { selectedIds: selectedIds ?? valuation.comps.filter(c => c.selected).map(c => c.id), premiumPct, premiumNote: typeof body?.premiumNote === 'string' ? body.premiumNote.slice(0, 500) : '', portals: portals ? [...portals] : null } };
+
+  return {
+    degerleme, konu, crossChecks, comparables: pool_,
+    secenekler: {
+      secim: secenekler.secim!, ortalamaYontemi: secenekler.ortalamaYontemi!,
+      elleSecilen: secenekler.elleSecilen ?? [], elleCikarilan: secenekler.elleCikarilan ?? [],
+    },
+  };
 }
 
-// Havuzdaki emsaller (alan içi) + endeks + çapraz referanslar → motor. selectedIds null ise otomatik seçim.
+// Değerleme çalıştır (kaydetmeden). Konu alanı eksikse bile emsal eleme listesi döner; o durumda
+// degerleme.deger null olur ve uyarılar nedenini söyler (§6 "bilgi eksikse" tablosu).
 router.post('/subjects/:id/valuate', requireUserAuth, json, async (req: Request, res: Response) => {
   try {
     const s = await getSubject(req.userId!, req.params.id);
     if (!s) return fail(res, 404, 'Konu mülk bulunamadı');
-    if (!s.net_m2) return fail(res, 400, 'Konu mülkün net m² değeri gerekli');
-    const r = await runValuation(req.userId!, s, req.body || {});
-    return res.json({ success: true, data: { valuation: r.valuation, indexAvailable: r.indexAvailable, comparables: r.comparables } });
+    const r = await runValuation(s, req.body || {});
+    return res.json({ success: true, data: r });
   } catch (err) { return handle(res, err); }
 });
 
@@ -165,11 +213,12 @@ router.post('/subjects/:id/reports', requireUserAuth, json, async (req: Request,
   try {
     const s = await getSubject(req.userId!, req.params.id);
     if (!s) return fail(res, 404, 'Konu mülk bulunamadı');
-    if (!s.net_m2) return fail(res, 400, 'Konu mülkün net m² değeri gerekli');
-    const r = await runValuation(req.userId!, s, req.body || {});
-    if (!r.valuation.value) return fail(res, 400, 'Değer üretilemedi: en az 3 kullanılabilir emsal gerekli');
+    const r = await runValuation(s, req.body || {});
+    // §6: hiç emsal kalmadıysa ya da konu alanı eksikse motor değer yazmaz — rapor kaydedilmez.
+    if (r.degerleme.deger == null) return fail(res, 400, 'Değer üretilemedi: ' + (r.degerleme.uyarilar.join(' · ') || 'seçili emsal yok'));
     const market = await buildMarketSnapshot().catch(err => { console.warn('[KRB] piyasa görünümü alınamadı:', (err as Error).message); return null; });
-    const saved = await saveReport(req.userId!, s, r.inputs, r.valuation, r.comparables, market);
+    // inputs: seçenekler + motor girdisi (konu) + çapraz referanslar + emsal anlık görüntüsü; result: motor çıktısı.
+    const saved = await saveReport(req.userId!, s, { secenekler: r.secenekler, konu: r.konu, crossChecks: r.crossChecks }, r.degerleme, r.comparables, market);
     return res.json({ success: true, data: { id: saved.id, version: saved.version, shareToken: saved.share_token, viewUrl: `/krb/r/${saved.share_token}` } });
   } catch (err) { return handle(res, err); }
 });

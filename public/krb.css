@@ -57,18 +57,30 @@
 .krb-val-range{color:var(--tx2);font-size:13px}
 .krb-val-row{display:flex;justify-content:space-between;gap:10px;font-size:13px;padding:6px 0;border-bottom:1px solid var(--border)}
 .krb-val-row b{font-variant-numeric:tabular-nums}
-.krb-conf{display:inline-block;font-weight:800;padding:2px 9px;border-radius:999px;font-size:12px}
-.krb-conf.A{background:#E3F0E9;color:#0A5C41}.krb-conf.B{background:#FBF0E1;color:#8A5006}.krb-conf.C{background:#FAE8E6;color:#A3261E}
 .krb-warn{font-size:12px;color:#8A5006;background:#FBF0E1;border-radius:8px;padding:6px 9px;margin-top:8px}
-.krb-tag{font-size:10.5px;padding:1px 6px;border-radius:999px;background:var(--s2);color:var(--tx2);white-space:nowrap}
-.krb-tag.out{background:#FAE8E6;color:#A3261E}
-.krb-tag.sig1{background:#E3F0E9;color:#0A5C41}.krb-tag.sig0{background:#FAE8E6;color:#A3261E}
-.krb-table tr.off td{opacity:.45}
-.krb-table tr.out td{background:#FCF3F2}
+.krb-warn.big{font-size:13px;font-weight:600;border:1px solid #EFD9B4}
+/* Kural sonucu rozetleri — durum renkleri marka kırmızısından ayrı (başarı yeşil, uyarı amber). */
+.krb-tag{display:inline-block;font-size:10.5px;padding:1px 7px;border-radius:999px;background:var(--s2);color:var(--tx2);white-space:nowrap;margin:1px 0}
+.krb-tag.sec{background:#E3F0E9;color:#0A5C41}
+.krb-tag.ele{background:#FAE8E6;color:#A3261E}
+.krb-tag.warn{background:#FBF0E1;color:#8A5006}
+.krb-tag.man{background:#E8EEFC;color:#1D4ED8}
+.krb-tag.rent{background:#EEE9F8;color:#5B3FA8}
+.krb-table tr.off td{opacity:.5}
 .krb-adj{font-size:11px;color:var(--txm)}
-.krb-prem{display:flex;gap:8px;align-items:center;margin-top:10px}
-.krb-prem input{width:70px;padding:5px 7px;border:1px solid var(--border);border-radius:8px;background:var(--bg);color:var(--tx)}
-.krb-prem textarea{flex:1;min-height:34px;padding:5px 7px;border:1px solid var(--border);border-radius:8px;background:var(--bg);color:var(--tx);font-family:var(--font);font-size:12px}
+/* Seçim modu / ortalama yöntemi anahtarları */
+.krb-toolbar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:10px}
+.krb-seg{display:inline-flex;border:1px solid var(--border);border-radius:10px;overflow:hidden;background:var(--bg)}
+.krb-seg button{border:none;background:transparent;color:var(--tx2);font-family:var(--font);font-size:12.5px;font-weight:600;padding:7px 12px;cursor:pointer}
+.krb-seg button+button{border-left:1px solid var(--border)}
+.krb-seg button.on{background:var(--primary);color:var(--on-primary)}
+.krb-btn.sm{padding:6px 10px;font-size:12px}
+/* Alan listesi düzenleyici (ad + m² + katsayı) */
+.krb-alan-row{display:grid;grid-template-columns:minmax(0,1fr) 76px 76px 28px;gap:6px;margin-bottom:6px;align-items:center}
+.krb-alan-row input{width:100%;box-sizing:border-box;padding:7px 9px;border:1px solid var(--border);border-radius:8px;background:var(--bg);color:var(--tx);font-family:var(--font);font-size:13px}
+.krb-alan-row .a-del{border:1px solid var(--border);background:var(--s1);color:var(--txm);border-radius:8px;height:30px;cursor:pointer;font-size:14px;line-height:1}
+.krb-alan-row .a-del:hover{background:#FAE8E6;color:#A3261E}
+.krb-hint{font-size:11px;color:var(--txm);line-height:1.5;margin-top:4px}
 @media (max-width:1100px){.krb-val{grid-template-columns:1fr}.krb-val-card{position:static}}
 .krb-kind{font-size:11px;padding:2px 7px;border-radius:999px;font-weight:600}
 .krb-kind.active{background:#E8EEFC;color:#1D4ED8}

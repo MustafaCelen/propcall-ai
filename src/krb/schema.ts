@@ -76,6 +76,16 @@ export async function initKrbSchema(pool: Pool): Promise<void> {
       created_at     TIMESTAMPTZ DEFAULT NOW(),
       updated_at     TIMESTAMPTZ DEFAULT NOW()
     );
+    -- "Değerleme kabulleri v1.0" (docs/DEGERLEME_KABULLERI_V1.md) girdileri — yeni motor (kabuller.ts).
+    -- islem/tip: §1 zorunlu alanlar. alanlar: AlanKalemi[] = [{ad, m2, katsayi?}] (§2 alan katsayıları).
+    -- duzeltme: danışmanın girdiği oran (ör. -0.05); NULL = 0 okunur. pazarlik: oran; NULL = §2 varsayılanı.
+    -- Yapı durumu için ayrı sütun yok: mevcut 'durum' ('sifir'|'yenilenmis'|'iyi'|'eski') motorun
+    -- yapı derecesine eşlenir (routes.ts YAPI_DURUMU_ESLEME).
+    ALTER TABLE krb_subjects ADD COLUMN IF NOT EXISTS islem TEXT NOT NULL DEFAULT 'satilik';
+    ALTER TABLE krb_subjects ADD COLUMN IF NOT EXISTS tip TEXT NOT NULL DEFAULT 'konut';
+    ALTER TABLE krb_subjects ADD COLUMN IF NOT EXISTS alanlar JSONB;
+    ALTER TABLE krb_subjects ADD COLUMN IF NOT EXISTS duzeltme NUMERIC;
+    ALTER TABLE krb_subjects ADD COLUMN IF NOT EXISTS pazarlik NUMERIC;
 
     -- Emsal havuzu (ofis çapında paylaşımlı). Fizbot'tan çekilen, elle girilen ve kapanışlardan
     -- türetilen kayıtlar aynı şemada. raw: kaynak yanıtının KİŞİSEL VERİ AYIKLANMIŞ hali.
@@ -124,6 +134,9 @@ export async function initKrbSchema(pool: Pool): Promise<void> {
     ALTER TABLE krb_comparables ADD COLUMN IF NOT EXISTS fz_similars_fresh INT;
     ALTER TABLE krb_comparables ADD COLUMN IF NOT EXISTS fz_similars_tired INT;
     ALTER TABLE krb_comparables ADD COLUMN IF NOT EXISTS fz_price_change_pct NUMERIC;
+    -- devren: "Değerleme kabulleri" kural 11 — devren işaretli emsal elenir. tenure ('sale'|'rent')
+    -- zaten var; motor emsal durumunu tenure + kind'den türetir (rent→kiralık ilan, sold→gerçekleşen satış).
+    ALTER TABLE krb_comparables ADD COLUMN IF NOT EXISTS devren BOOLEAN;
     CREATE UNIQUE INDEX IF NOT EXISTS krb_comparables_source_ref ON krb_comparables(office_id, source, source_ref) WHERE source_ref IS NOT NULL;
     CREATE INDEX IF NOT EXISTS krb_comparables_geo ON krb_comparables(office_id, lat, lng);
 

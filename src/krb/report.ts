@@ -7,6 +7,8 @@ import fs from 'fs';
 import path from 'path';
 import pool from '../db';
 import type { Valuation } from './engine';
+import { alanKatsayisi } from './kabuller';
+import type { DegerlemeSonucu, EmsalSonucu } from './kabuller';
 import type { MarketSnapshot, MarketPoint } from './index';
 
 export interface SavedReport {
@@ -14,7 +16,9 @@ export interface SavedReport {
   share_token: string | null; share_expires_at: Date | null; created_at: Date;
 }
 
-export async function saveReport(userId: string, subject: any, inputs: Record<string, unknown>, result: Valuation, comparables: any[], market: MarketSnapshot | null): Promise<SavedReport> {
+// result: yeni motorun (kabuller.ts) çıktısı olduğu gibi dondurulur; inputs: seçenekler + motor
+// girdisi (konu) + çapraz referanslar + emsal/konu anlık görüntüsü + piyasa görünümü.
+export async function saveReport(userId: string, subject: any, inputs: Record<string, unknown>, result: DegerlemeSonucu, comparables: any[], market: MarketSnapshot | null): Promise<SavedReport> {
   const id = 'rep_' + crypto.randomBytes(6).toString('hex');
   const token = crypto.randomBytes(16).toString('base64url');
   const { rows: v } = await pool.query(`SELECT COALESCE(MAX(version),0)+1 AS v FROM krb_reports WHERE subject_id=$1`, [subject.id]);
@@ -32,8 +36,9 @@ export async function getReport(userId: string, id: string): Promise<SavedReport
 }
 
 export async function listReports(userId: string, subjectId?: string) {
+  // value: yeni motor 'deger' yazar; eski raporlar 'valueWithPremium' ile kaydedildi (geriye uyum).
   const { rows } = await pool.query(
-    `SELECT r.id, r.subject_id, r.version, r.created_at, r.share_token, r.viewed_count, (r.result->>'valueWithPremium')::numeric AS value, r.result->>'confidence' AS confidence, s.title
+    `SELECT r.id, r.subject_id, r.version, r.created_at, r.share_token, r.viewed_count, COALESCE(r.result->>'deger', r.result->>'valueWithPremium')::numeric AS value, r.inputs->'konu'->>'islem' AS islem, s.title
        FROM krb_reports r JOIN krb_subjects s ON s.id = r.subject_id WHERE r.user_id=$1 ${subjectId ? 'AND r.subject_id=$2' : ''} ORDER BY r.created_at DESC LIMIT 100`,
     subjectId ? [userId, subjectId] : [userId]);
   return rows;
@@ -143,31 +148,18 @@ function marketSection(m: MarketSnapshot | null | undefined): string {
 }
 
 // ─── HTML şablon ─────────────────────────────────────────────────────────────
+// Yeni raporlar "Değerleme kabulleri v1.0" motorunun çıktısıyla kaydedilir (result.emsaller[]) ve
+// renderKabullerReport ile çizilir. Şablon yenilenmeden ÖNCE kaydedilmiş raporlar eski motorun
+// (engine.ts Valuation) şeklindedir; onlar renderLegacyReport ile çizilmeye devam eder, böylece
+// eski paylaşım linkleri ve PDF'leri kırılmaz. Ayrım: result.emsaller dizisi var mı?
 export function renderReportHtml(r: SavedReport & { agent_name?: string | null; agent_email?: string | null }, opts: { brand?: string; market?: MarketSnapshot | null } = {}): string {
-  const v: Valuation = r.result; const inp = r.inputs; const s = inp.snapshot?.subject || {}; const comps: any[] = inp.snapshot?.comparables || [];
-  const byId = Object.fromEntries(comps.map(c => [c.id, c]));
-  const selected = v.comps.filter(c => c.selected);
-  const excludedAll = v.comps.filter(c => !c.selected).sort((a, b) => b.score.total - a.score.total);
-  const excluded = excludedAll.slice(0, 12);
-  const excludedMore = excludedAll.length - excluded.length;
-  const brand = opts.brand || 'KW Platin & Karma';
-  const market: MarketSnapshot | null = opts.market ?? inp.market ?? null;
-  const date = new Date(r.created_at).toLocaleDateString('tr-TR', { day: 'numeric', month: 'long', year: 'numeric' });
-  const logo = logoDataUri();
-  const passiveN = selected.filter(e => e.kind !== 'active').length, activeN = selected.length - passiveN;
-  const row = (e: any) => { const c = byId[e.id] || {}; return `<tr>
-    <td><span style="white-space:nowrap">${KIND[e.kind] || e.kind}</span><div class="sub">${esc(SIG[e.signal.cls] || '')} · ${esc(String(c.mahalle || '').replace(/\s*Mahallesi$/i, ''))}</div></td>
-    <td class="n">${num(c.net_m2)} / ${num(c.brut_m2)}</td><td>${esc(c.oda || '')}</td><td>${esc(c.kat || '')}${c.toplam_kat ? '/' + c.toplam_kat : ''}</td><td class="n">${c.bina_yasi ?? '—'}</td>
-    <td class="n">${tl(c.price)}</td><td class="n">${num(e.tlM2)}</td>
-    <td class="n"><b>${num(e.adjustedTlM2)}</b><div class="adj">${e.adjustments.map((a: any) => `${esc(a.name)} ${pct(a.pct)}`).join(', ') || 'düzeltme yok'}</div></td>
-    <td class="n">${(c.price_date || '').slice(0, 10)}</td><td class="n">${c.days_on_market ?? '—'}</td><td class="n">${num(c.distance_m)} m</td><td class="n">${e.score.total}</td>
-  </tr>`; };
-  const thead = `<thead><tr><th>Emsal</th><th class="n">Net / brüt m²</th><th>Oda</th><th>Kat</th><th class="n">Yaş</th><th class="n">Fiyat</th><th class="n">₺/m²</th><th class="n">Düzeltilmiş ₺/m²</th><th class="n">Tarih</th><th class="n">Gün</th><th class="n">Mesafe</th><th class="n">Benzerlik</th></tr></thead>`;
-  return `<!DOCTYPE html><html lang="tr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>KRB Raporu — ${esc(s.title || s.mahalle || '')}</title>
-<style>
+  return r.result && Array.isArray(r.result.emsaller) ? renderKabullerReport(r, opts) : renderLegacyReport(r, opts);
+}
+
+// İki şablonun ortak CSS'i (kurumsal kimlik: KW Kırmızısı başlık çizgileri, Inter gövde).
+const SHARED_CSS = `
   :root{--red:${C.red};--ink:${C.ink};--gray:${C.gray};--line:${C.line};--soft:${C.soft}}
-  *{box-sizing:border-box}body{margin:0;font-family:"Segoe UI",Inter,Roboto,"Noto Sans",system-ui,Arial,sans-serif;color:var(--ink);background:#fff;font-size:13px;line-height:1.45}
+  *{box-sizing:border-box}body{margin:0;font-family:Inter,"Segoe UI",Roboto,"Noto Sans",system-ui,Arial,sans-serif;color:var(--ink);background:#fff;font-size:13px;line-height:1.45}
   .page{max-width:1000px;margin:0 auto;padding:30px 40px}
   header{display:flex;justify-content:space-between;align-items:flex-end;border-bottom:3px solid var(--red);padding-bottom:14px;margin-bottom:22px}
   header img{height:46px;width:auto;display:block}.brandtxt{font-size:20px;font-weight:800;color:var(--red)}
@@ -192,10 +184,171 @@ export function renderReportHtml(r: SavedReport & { agent_name?: string | null; 
   footer{display:flex;justify-content:space-between;align-items:center;margin-top:18px;padding-top:10px;border-top:3px solid var(--red);font-size:11px;color:var(--gray)}
   .toolbar{position:sticky;top:0;background:#fff;border-bottom:1px solid var(--line);padding:8px 40px;display:flex;gap:8px;justify-content:flex-end;z-index:2}
   .btn{background:var(--red);color:#fff;border:none;border-radius:8px;padding:8px 14px;font-weight:600;cursor:pointer}
-  td:first-child{min-width:150px}td:first-child .sub{white-space:normal}.adj{white-space:normal;max-width:230px;font-size:11px;color:var(--gray)}
   @media print{.page{padding:0;max-width:none}.noprint{display:none}body{font-size:11.5px}h2{page-break-after:avoid}tr{page-break-inside:avoid}.chart,.tiles,.hero,.list{page-break-inside:avoid}.tile .val{font-size:16px}thead{display:table-header-group}}
-  @media (max-width:700px){.hero,.charts2,.list{grid-template-columns:1fr}.tiles{grid-template-columns:repeat(2,1fr)}.page{padding:20px 16px}.toolbar{padding:8px 16px}}
-</style></head><body>
+  @media (max-width:700px){.hero,.charts2,.list{grid-template-columns:1fr}.tiles{grid-template-columns:repeat(2,1fr)}.page{padding:20px 16px}.toolbar{padding:8px 16px}}`;
+
+// Yeni şablona özgü ekler: kural sonucu rozetleri, elenen satırların soluklaştırılması.
+const KABULLER_CSS = `
+  .tag{display:inline-block;font-size:10px;padding:1px 6px;border-radius:999px;background:#eef0f2;color:var(--gray);white-space:nowrap;margin:0 2px 2px 0}
+  .tag.sec{background:#e5f3ea;color:#1f6b3c}.tag.ele{background:#fbe6e6;color:#8f1a1a}.tag.warn{background:#fdf1e0;color:#8a5200}.tag.man{background:#e8eefc;color:#1d4ed8}
+  tr.dim td{opacity:.6}
+  .rulecell{min-width:170px;white-space:normal}`;
+
+// Eski şablona özgü ekler (düzeltme/sinyal sütunları).
+const LEGACY_CSS = `
+  td:first-child{min-width:150px}td:first-child .sub{white-space:normal}.adj{white-space:normal;max-width:230px;font-size:11px;color:var(--gray)}`;
+
+const ISLEM_TR: Record<string, string> = { satilik: 'Satılık', kiralik: 'Kiralık' };
+const TIP_TR: Record<string, string> = { konut: 'Konut', ofis_ticari: 'Ofis / Ticari', bina: 'Bina', otel: 'Otel', arsa: 'Arsa', tarla: 'Tarla' };
+
+// Oran yazımı: 0.15 → "%15", -0.05 → "−%5"; isaretli=true pozitifte "+%" yazar (düzeltme için).
+const oran = (x: number, isaretli = false) =>
+  (x < 0 ? '−%' : isaretli && x > 0 ? '+%' : '%') + String(Math.round(Math.abs(x) * 1000) / 10).replace('.', ',');
+
+// §5.4 hesap alanı dökümü — motorla aynı katsayı tablosu (kabuller.alanKatsayisi) kullanılır.
+function alanDokumu(konu: any): string {
+  if (!konu) return '—';
+  if (konu.tip === 'arsa' || konu.tip === 'tarla') return `parsel alanı ${num(konu.net_m2, 1)} m²`;
+  const a: any[] = konu.alanlar || [];
+  if (a.length) return a.map(x => `${esc(x.ad)} ${num(x.m2, 1)} m² × ${String(x.katsayi ?? alanKatsayisi(x.ad)).replace('.', ',')}`).join(' + ') + ' (balkon ve teras dışındakiler × 1,30)';
+  if (konu.brut_m2 != null) return `brüt ${num(konu.brut_m2, 1)} m² (danışman girdi)`;
+  if (konu.net_m2 != null) return `net ${num(konu.net_m2, 1)} m² × 1,30`;
+  return '—';
+}
+
+// ─── Yeni şablon: "Değerleme kabulleri v1.0" raporu ──────────────────────────
+// result: DegerlemeSonucu; inputs: { secenekler, konu, crossChecks, snapshot:{subject, comparables}, market }.
+// Emsal tablosu belgenin 8. bölümündeki örnek tabloların düzenini izler ("Kural sonucu" sütunu).
+function renderKabullerReport(r: SavedReport & { agent_name?: string | null; agent_email?: string | null }, opts: { brand?: string; market?: MarketSnapshot | null } = {}): string {
+  const v: DegerlemeSonucu = r.result;
+  const inp = r.inputs || {};
+  const konu = inp.konu || {};
+  const sec = inp.secenekler || {};
+  const s = inp.snapshot?.subject || {};
+  const comps: any[] = inp.snapshot?.comparables || [];
+  const crossChecks: Array<{ name: string; tlM2: number | null }> = inp.crossChecks || [];
+  const byId = Object.fromEntries(comps.map(c => [c.id, c]));
+  const brand = opts.brand || 'KW Platin & Karma';
+  const market: MarketSnapshot | null = opts.market ?? inp.market ?? null;
+  const date = new Date(r.created_at).toLocaleDateString('tr-TR', { day: 'numeric', month: 'long', year: 'numeric' });
+  const logo = logoDataUri();
+  const kiralik = konu.islem === 'kiralik';
+  const ek = kiralik ? ' ₺/ay' : ' ₺';
+  const para = (n: unknown) => (n == null ? '—' : num(n) + ek);
+  const benzerModu = sec.secim === 'benzer12';
+  const yontemAd = sec.ortalamaYontemi === 'medyan' ? 'medyan' : 'düz ortalama';
+  const elleSecilen = new Set<string>(Array.isArray(sec.elleSecilen) ? sec.elleSecilen : []);
+  const secili = v.emsaller.filter(e => e.sonuc === 'secili');
+  // Seçililer üstte, grup içinde giriş sırası korunur (sort kararlıdır).
+  const sirali = [...v.emsaller].sort((a, b) => (b.sonuc === 'secili' ? 1 : 0) - (a.sonuc === 'secili' ? 1 : 0));
+  const durumTr = (c: any) => (c.tenure === 'rent' ? 'Kiralık ilan' : c.kind === 'sold' ? 'Gerçekleşen satış' : c.kind === 'passive' ? 'Yayından kalkmış' : 'Satılık ilan');
+
+  const sonucHtml = (e: EmsalSonucu) => [
+    e.sonuc === 'secili'
+      ? `<span class="tag sec">seçili</span>${elleSecilen.has(e.id) ? ' <span class="tag man">danışman seçti</span>' : ''}`
+      : `<span class="tag ${e.neden === 'danışman çıkardı' ? 'man' : 'ele'}">${esc(e.neden || 'elendi')}</span>`,
+    ...(e.uyarilar || []).map(u => `<span class="tag warn">uyarı: ${esc(u)}</span>`),
+    ...(e.bilinmeyen || []).map(b => `<span class="tag">${esc(b)}</span>`),
+  ].join(' ');
+
+  const row = (e: EmsalSonucu, i: number) => {
+    const c = byId[e.id] || {};
+    const m2 = c.brut_m2 ?? (c.net_m2 != null ? Math.round(c.net_m2 * 1.3) : null); // motorun kullandığı brüt m²
+    return `<tr${e.sonuc === 'elendi' ? ' class="dim"' : ''}>
+      <td class="n">${i + 1}</td>
+      <td class="rulecell">${sonucHtml(e)}</td>
+      <td>${durumTr(c)}<div class="sub">${esc(c.portal || '')}${c.devren ? ' · devren' : ''}</div></td>
+      <td>${esc(String(c.mahalle || '—').replace(/\s*Mahallesi$/i, ''))}</td>
+      <td class="n">${num(m2)}</td><td>${esc(c.oda || '—')}</td><td>${esc(c.kat ?? '—')}${c.toplam_kat ? '/' + c.toplam_kat : ''}</td><td class="n">${c.bina_yasi ?? '—'}</td>
+      <td class="n">${c.price == null ? '—' : num(c.price) + (c.tenure === 'rent' ? ' ₺/ay' : ' ₺')}</td><td class="n">${num(Math.round(e.m2Fiyati))}</td>
+      ${benzerModu ? `<td class="n">${e.benzerlik != null ? '%' + e.benzerlik : '—'}</td>` : ''}
+      <td class="n">${(c.price_date || '').slice(0, 10)}</td>
+    </tr>`;
+  };
+  const thead = `<thead><tr><th class="n">#</th><th>Kural sonucu</th><th>Tür</th><th>Mahalle</th><th class="n">Brüt m²</th><th>Oda</th><th>Kat / bina</th><th class="n">Yaş</th><th class="n">Fiyat</th><th class="n">₺/m²</th>${benzerModu ? '<th class="n">Benzerlik</th>' : ''}<th class="n">Tarih</th></tr></thead>`;
+
+  return `<!DOCTYPE html><html lang="tr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>KRB Raporu — ${esc(s.title || s.mahalle || '')}</title>
+<style>${SHARED_CSS}${KABULLER_CSS}</style></head><body>
+<div class="toolbar noprint"><button class="btn" onclick="window.print()">Yazdır / PDF</button></div>
+<div class="page">
+<header><div>${logo ? `<img src="${logo}" alt="${esc(brand)}">` : `<div class="brandtxt">${esc(brand)}</div>`}<div class="rtitle">Karşılaştırmalı Rayiç Bedel (KRB) Raporu</div></div>
+  <div class="meta">${esc(date)}<br>Hazırlayan: ${esc(r.agent_name || r.agent_email || '')}<br>Rapor no: ${esc(r.id)} · v${r.version}</div></header>
+
+<h1>${esc(s.title || 'Konu mülk')}</h1>
+<div class="note">${esc([s.adres, s.mahalle, s.ilce].filter(Boolean).join(', '))}${konu.islem ? ` · ${ISLEM_TR[konu.islem] || esc(konu.islem)}` : ''}${konu.tip ? ` · ${TIP_TR[konu.tip] || esc(konu.tip)}` : ''}</div>
+
+<div class="hero">
+  <div class="box"><div class="lbl">${kiralik ? 'Rayiç kira aralığı' : 'Rayiç değer aralığı'}</div>
+    <div class="big">${v.aralik ? `${num(v.aralik.alt)} – ${num(v.aralik.ust)}${ek}` : '—'}</div>
+    <div class="range">Hesaplanan değer ${para(v.deger)} · tek rakam önerisi ${para(v.tekRakam)}</div>
+    <div class="note" style="margin-top:8px">${secili.length} emsal kullanıldı (${benzerModu ? 'en benzer 12 seçimi' : 'kural seçimi'}, ${yontemAd}); ${v.emsaller.length} ilan incelendi.</div>
+    ${v.uyarilar.length ? `<div class="warn">${v.uyarilar.map(esc).join(' · ')}</div>` : ''}
+    <div class="note" style="margin-top:8px"><b>Bu hesap rayiç değeri verir; ilan fiyatını danışman mal sahibiyle belirler.</b></div>
+  </div>
+  <div class="box"><div class="lbl">Konu mülk</div>
+    <div class="kv"><span>İşlem / tip</span><b>${ISLEM_TR[konu.islem] || '—'} / ${TIP_TR[konu.tip] || '—'}</b>
+    <span>Net / brüt m²</span><b>${num(s.net_m2)} / ${num(s.brut_m2)}</b>
+    <span>Hesap alanı</span><b>${v.hesapAlani != null ? num(v.hesapAlani, 1) + ' m²' : '—'}</b>
+    <span>Oda</span><b>${esc(s.oda || '—')}</b><span>Kat</span><b>${esc(s.kat || '—')}${s.toplam_kat ? ' / ' + s.toplam_kat : ''}</b>
+    <span>Bina yaşı</span><b>${s.bina_yasi ?? '—'}</b><span>Yapı durumu</span><b>${esc(konu.yapi_durumu || '—')}</b>
+    <span>Asansör / otopark / site</span><b>${[s.asansor, s.otopark, s.site].map(x => x == null ? '?' : x ? 'var' : 'yok').join(' / ')}</b></div></div>
+</div>
+
+<h2>Hesap — şeffaf döküm</h2>
+<div class="kv">
+  <span>Seçili emsallerin ₺/m² ${sec.ortalamaYontemi === 'medyan' ? 'medyanı' : 'ortalaması'} (ham)</span><b>${v.ortalama != null ? num(Math.round(v.ortalama)) + ' ₺/m²' : '—'}</b>
+  <span>Pazarlık payı</span><b>−${oran(v.pazarlik)}</b>
+  <span>Düzeltme (danışman kararı)</span><b>${v.duzeltme ? oran(v.duzeltme, true) : '—'}</b>
+  <span>Birim = ortalama × (1 − pazarlık) × (1 + düzeltme)</span><b>${v.birim != null ? num(Math.round(v.birim)) + ' ₺/m²' : '—'}</b>
+  <span>Hesap alanı</span><b>${v.hesapAlani != null ? num(v.hesapAlani, 1) + ' m²' : '—'}</b>
+  <span>Değer = birim × hesap alanı</span><b>${para(v.deger)}</b>
+  <span>Aralık (üst: yukarı yuvarlı · alt: değerin %5 altı)</span><b>${v.aralik ? `${num(v.aralik.alt)} – ${num(v.aralik.ust)}${ek}` : '—'}</b>
+</div>
+<p class="note">Hesap alanı: ${alanDokumu(konu)}. Gerçekleşen satış emsallerinin m² fiyatı ÷(1 − pazarlık) ile ilan fiyatı düzeyine getirilir; pazarlık iki kez düşülmez.</p>
+
+<h2>Emsaller ve kural sonucu (${secili.length} seçili / ${v.emsaller.length} incelenen)</h2>
+<table>${thead}<tbody>${sirali.map(row).join('')}</tbody></table>
+<p class="note">Eleme nedenleri ve uyarılar "Değerleme kabulleri v1.0" belgesinin kurallarıdır (eleme: kopya, işlem türü, mülk tipi, zemin seviyesi, kat bandı, m², devren, mükerrer, aykırı fiyat; uyarı: oda, mahalle, yaş, yüksek bina, uç fiyat — uyarılı emsal seçili kalır). Danışmanın elle seçtiği ya da çıkardığı emsale hiçbir kural dokunmaz.</p>
+
+${marketSection(market)}
+
+<h2>Çapraz kontroller ve kaynaklar</h2>
+<div class="kv">${crossChecks.map(c => `<span>${esc(c.name)}</span><b>${c.tlM2 != null ? num(Math.round(c.tlM2)) + ' ₺/m²' : '—'}</b>`).join('')}
+<span>Emsal kaynağı</span><b>Portal ilanları (Fizbot üzerinden), ofis kapanış kayıtları</b>
+<span>Değerleme kuralları</span><b>"Değerleme kabulleri" v1.0 — KW Platin &amp; Karma</b></div>
+<p class="note">Çapraz kontroller bilgilendirme amaçlıdır; değer hesabını etkilemez.</p>
+
+<div class="disc"><b>Bu belge bir pazarlama analizidir.</b> Sermaye Piyasası Kurulu lisanslı bir değerleme raporu değildir; kamuya açık ilan verileri, ofis kapanış kayıtları ve TCMB endeksleriyle, ${esc(brand)} danışmanının mesleki görüşü olarak hazırlanmıştır. Nihai satış fiyatı piyasa koşullarına, pazarlığa ve mülkün yerinde görülen durumuna göre değişir. Emsal ilanların mülk sahibi bilgileri raporda yer almaz; ilan fiyatları kaynak portallardan alınmıştır. Her ofis bağımsız olarak sahip olunur ve işletilir.</div>
+<footer><span>${esc(brand)} · Keller Williams</span><span>${esc(r.agent_name || '')}${r.agent_email ? ' · ' + esc(r.agent_email) : ''}</span></footer>
+</div></body></html>`;
+}
+
+// ─── Eski şablon (geriye uyum) ───────────────────────────────────────────────
+// Yalnız şablon yenilenmeden önce kaydedilmiş raporlar için; yeni rapor bu şekle kaydedilmez.
+function renderLegacyReport(r: SavedReport & { agent_name?: string | null; agent_email?: string | null }, opts: { brand?: string; market?: MarketSnapshot | null } = {}): string {
+  const v: Valuation = r.result; const inp = r.inputs; const s = inp.snapshot?.subject || {}; const comps: any[] = inp.snapshot?.comparables || [];
+  const byId = Object.fromEntries(comps.map(c => [c.id, c]));
+  const selected = v.comps.filter(c => c.selected);
+  const excludedAll = v.comps.filter(c => !c.selected).sort((a, b) => b.score.total - a.score.total);
+  const excluded = excludedAll.slice(0, 12);
+  const excludedMore = excludedAll.length - excluded.length;
+  const brand = opts.brand || 'KW Platin & Karma';
+  const market: MarketSnapshot | null = opts.market ?? inp.market ?? null;
+  const date = new Date(r.created_at).toLocaleDateString('tr-TR', { day: 'numeric', month: 'long', year: 'numeric' });
+  const logo = logoDataUri();
+  const passiveN = selected.filter(e => e.kind !== 'active').length, activeN = selected.length - passiveN;
+  const row = (e: any) => { const c = byId[e.id] || {}; return `<tr>
+    <td><span style="white-space:nowrap">${KIND[e.kind] || e.kind}</span><div class="sub">${esc(SIG[e.signal.cls] || '')} · ${esc(String(c.mahalle || '').replace(/\s*Mahallesi$/i, ''))}</div></td>
+    <td class="n">${num(c.net_m2)} / ${num(c.brut_m2)}</td><td>${esc(c.oda || '')}</td><td>${esc(c.kat || '')}${c.toplam_kat ? '/' + c.toplam_kat : ''}</td><td class="n">${c.bina_yasi ?? '—'}</td>
+    <td class="n">${tl(c.price)}</td><td class="n">${num(e.tlM2)}</td>
+    <td class="n"><b>${num(e.adjustedTlM2)}</b><div class="adj">${e.adjustments.map((a: any) => `${esc(a.name)} ${pct(a.pct)}`).join(', ') || 'düzeltme yok'}</div></td>
+    <td class="n">${(c.price_date || '').slice(0, 10)}</td><td class="n">${c.days_on_market ?? '—'}</td><td class="n">${num(c.distance_m)} m</td><td class="n">${e.score.total}</td>
+  </tr>`; };
+  const thead = `<thead><tr><th>Emsal</th><th class="n">Net / brüt m²</th><th>Oda</th><th>Kat</th><th class="n">Yaş</th><th class="n">Fiyat</th><th class="n">₺/m²</th><th class="n">Düzeltilmiş ₺/m²</th><th class="n">Tarih</th><th class="n">Gün</th><th class="n">Mesafe</th><th class="n">Benzerlik</th></tr></thead>`;
+  return `<!DOCTYPE html><html lang="tr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>KRB Raporu — ${esc(s.title || s.mahalle || '')}</title>
+<style>${SHARED_CSS}${LEGACY_CSS}</style></head><body>
 <div class="toolbar noprint"><button class="btn" onclick="window.print()">Yazdır / PDF</button></div>
 <div class="page">
 <header><div>${logo ? `<img src="${logo}" alt="${esc(brand)}">` : `<div class="brandtxt">${esc(brand)}</div>`}<div class="rtitle">Karşılaştırmalı Rayiç Bedel (KRB) Raporu</div></div>
