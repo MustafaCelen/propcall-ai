@@ -9,16 +9,18 @@
 .logo-text{font-weight:700}
 .tab-bar{display:none!important}
 
-/* ── Sol menü ── */
-.rail{background:var(--s1);border-right:1px solid var(--border);padding:12px 10px;display:flex;flex-direction:column;gap:2px;overflow-y:auto;min-height:0}
-.rail-sec{font-size:10.5px;letter-spacing:.08em;text-transform:uppercase;color:var(--txm);padding:14px 10px 4px;font-weight:600}
-.rail .tab-btn.rail-item{display:flex;align-items:center;gap:8px;width:100%;text-align:left;padding:9px 10px;border:none;border-radius:8px;
-  background:transparent;color:var(--tx2);font-family:var(--font);font-size:13.5px;font-weight:500;cursor:pointer;transition:background .12s,color .12s;white-space:nowrap}
-.rail .tab-btn.rail-item:hover{background:var(--s2);color:var(--tx)}
-.rail .tab-btn.rail-item.active{background:var(--primary-dim);color:var(--primary);font-weight:600;border-bottom:none}
+/* ── Sol menü: koyu zemin, aktif öğe kırmızı pill (Karat/KW) ── */
+.rail{background:#1A1A1A;border-right:1px solid #1A1A1A;padding:12px 10px;display:flex;flex-direction:column;gap:2px;overflow-y:auto;min-height:0;scrollbar-color:rgba(255,255,255,.18) transparent}
+.rail-sec{font-size:10.5px;letter-spacing:.08em;text-transform:uppercase;color:#8E8E8E;padding:14px 10px 4px;font-weight:600}
+.rail .tab-btn.rail-item{display:flex;align-items:center;gap:8px;width:100%;text-align:left;padding:9px 12px;border:none;border-radius:999px;
+  background:transparent;color:#A1A1A1;font-family:var(--font);font-size:13.5px;font-weight:500;cursor:pointer;transition:background .12s,color .12s;white-space:nowrap}
+.rail .tab-btn.rail-item:hover{background:rgba(255,255,255,.05);color:#EDEDED}
+.rail .tab-btn.rail-item.active{background:var(--primary);color:#fff;font-weight:600;border-bottom:none}
 .rail .tab-badge{margin-left:auto;background:var(--primary);color:var(--on-primary)}
-.rail .live-dot{flex-shrink:0}
-.rail:focus-within .tab-btn:focus-visible{outline:2px solid var(--border-a);outline-offset:1px}
+.rail .tab-btn.rail-item.active .tab-badge{background:#fff;color:var(--primary)}
+.rail .live-dot{flex-shrink:0;background:#5A5A5A}
+.rail .live-dot.active{background:#35B07C;box-shadow:0 0 6px rgba(53,176,124,.45)}
+.rail:focus-within .tab-btn:focus-visible{outline:2px solid rgba(255,255,255,.45);outline-offset:1px}
 
 /* ── Canlı Görüşme: form + transkript yan yana ── */
 .live-layout{display:grid;grid-template-columns:300px minmax(0,1fr);flex:1;min-height:0;overflow:hidden}
@@ -34,16 +36,16 @@
 .td-actions{display:flex;gap:8px;flex-wrap:wrap}
 .td-btn{background:var(--primary);color:var(--on-primary);border:none;border-radius:8px;padding:9px 14px;font-weight:600;font-size:13px;cursor:pointer;font-family:var(--font)}
 .td-btn:hover{background:var(--primary-hover)}
-.td-btn.ghost{background:var(--s1);color:var(--tx);border:1px solid var(--border)}
+.td-btn.ghost{background:var(--s1);color:var(--tx);border:1px solid #D8D5D2}
 .td-btn.ghost:hover{background:var(--s2)}
 .td-kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-bottom:18px}
-.td-kpi{background:var(--s1);border:1px solid var(--border);border-radius:12px;padding:14px 16px;text-align:left;cursor:pointer;font-family:var(--font)}
+.td-kpi{background:var(--s1);border:1px solid var(--border);border-radius:14px;padding:14px 16px;text-align:left;cursor:pointer;font-family:var(--font)}
 .td-kpi:hover{border-color:var(--border-a)}
 .td-kpi b{font-size:26px;font-weight:700;letter-spacing:-.02em;display:block;font-variant-numeric:tabular-nums;color:var(--tx)}
 .td-kpi b.warn{color:var(--red)}
 .td-kpi span{color:var(--txm);font-size:12px}
 .td-cols{display:grid;grid-template-columns:1.4fr 1fr;gap:16px;align-items:start}
-.td-card{background:var(--s1);border:1px solid var(--border);border-radius:12px;overflow:hidden;margin-bottom:14px}
+.td-card{background:var(--s1);border:1px solid var(--border);border-radius:14px;overflow:hidden;margin-bottom:14px}
 .td-card h3{font-size:13px;font-weight:600;padding:12px 16px;border-bottom:1px solid var(--border);display:flex;justify-content:space-between;align-items:center;margin:0;color:var(--tx)}
 .td-card h3 span{color:var(--txm);font-weight:400;font-size:12px}
 .td-row{display:grid;grid-template-columns:56px minmax(0,1fr) auto;gap:12px;align-items:center;padding:11px 16px;border-bottom:1px solid var(--border)}
@@ -58,9 +60,9 @@
 .td-ic:hover{background:var(--s2)}
 .td-ic.p{background:var(--primary-dim);border-color:transparent;color:var(--primary)}
 .td-pill{font-size:11px;padding:2px 8px;border-radius:999px;font-weight:600;display:inline-block;white-space:nowrap}
-.td-pill.hot{background:rgba(201,116,26,.14);color:var(--orange)}
-.td-pill.ok{background:var(--primary-dim);color:var(--primary)}
-.td-pill.late{background:rgba(194,65,58,.12);color:var(--red)}
+.td-pill.hot{background:var(--orange-d);color:var(--orange)}
+.td-pill.ok{background:var(--green-d);color:var(--green)}
+.td-pill.late{background:var(--red-d);color:var(--red)}
 .td-pill.i{background:var(--blue-d);color:var(--blue)}
 .td-field{display:flex;justify-content:space-between;padding:9px 16px;border-bottom:1px solid var(--border);font-size:13px}
 .td-field:last-child{border-bottom:0}
@@ -88,7 +90,7 @@
 .pano-search{height:34px;width:200px;border:1px solid var(--border);border-radius:9px;background:var(--s1);padding:0 12px;font-family:var(--font);font-size:13px;color:var(--tx)}
 .pano-search:focus{outline:none;border-color:var(--primary)}
 #tabLeads .leads-board{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(230px,1fr);gap:12px;padding:4px 24px 20px;overflow-x:auto;overflow-y:hidden;align-items:stretch;flex:1;min-height:0}
-#tabLeads .lead-column{width:auto;flex:none;background:var(--s2);border:1px solid transparent;border-radius:12px;max-height:100%;min-height:0}
+#tabLeads .lead-column{width:auto;flex:none;background:var(--s2);border:1px solid transparent;border-radius:14px;max-height:100%;min-height:0}
 #tabLeads .lead-column.drag-over{border-color:var(--primary);background:var(--primary-dim)}
 #tabLeads .lead-column-header{border-bottom:none;padding:12px 12px 6px}
 #tabLeads .lead-column-title{font-size:12.5px;font-weight:600;color:var(--tx);display:flex;align-items:center;gap:7px}
@@ -96,8 +98,8 @@
 #tabLeads .lead-column.s-NEW .lead-column-title::before{background:var(--blue)}
 #tabLeads .lead-column.s-CONTACTED .lead-column-title::before{background:var(--orange)}
 #tabLeads .lead-column.s-MEETING .lead-column-title::before{background:#7c5cbf}
-#tabLeads .lead-column.s-AGREEMENT .lead-column-title::before{background:var(--primary)}
-#tabLeads .lead-column.s-WON .lead-column-title::before{background:var(--primary)}
+#tabLeads .lead-column.s-AGREEMENT .lead-column-title::before{background:var(--green)}
+#tabLeads .lead-column.s-WON .lead-column-title::before{background:var(--green)}
 #tabLeads .lead-column.s-LOST .lead-column-title::before{background:var(--red)}
 #tabLeads .lead-column-count{background:var(--s1);color:var(--txm);font-family:var(--font);font-weight:600;font-variant-numeric:tabular-nums}
 #tabLeads .lead-column-body{padding:6px 8px 10px;gap:8px}
@@ -113,12 +115,12 @@
 .deal-chip{font-size:10.5px;font-weight:600;padding:2px 7px;border-radius:999px;white-space:nowrap;flex-shrink:0;letter-spacing:.01em}
 .deal-chip.seller{background:var(--primary-dim);color:var(--primary)}
 .deal-chip.buyer{background:var(--blue-d);color:var(--blue)}
-.deal-chip.rental{background:rgba(201,116,26,.14);color:var(--orange)}
+.deal-chip.rental{background:var(--orange-d);color:var(--orange)}
 .lead-stage-tag.s-NEW{background:var(--blue-d);color:var(--blue)}
-.lead-stage-tag.s-CONTACTED{background:rgba(201,116,26,.14);color:var(--orange)}
+.lead-stage-tag.s-CONTACTED{background:var(--orange-d);color:var(--orange)}
 .lead-stage-tag.s-MEETING{background:rgba(124,92,191,.14);color:#7c5cbf}
-.lead-stage-tag.s-AGREEMENT,.lead-stage-tag.s-WON{background:var(--primary-dim);color:var(--primary)}
-.lead-stage-tag.s-LOST{background:rgba(194,65,58,.12);color:var(--red)}
+.lead-stage-tag.s-AGREEMENT,.lead-stage-tag.s-WON{background:var(--green-d);color:var(--green)}
+.lead-stage-tag.s-LOST{background:var(--red-d);color:var(--red)}
 .leads-list-prop{max-width:280px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #tabLeads .leads-list-wrap{padding:4px 24px 20px}
 #tabLeads .leads-selection-bar{border-radius:10px}
@@ -127,7 +129,7 @@
 .ld-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px 10px}
 .ld-grid label{display:flex;flex-direction:column;gap:4px;font-size:11.5px;color:var(--txm);font-weight:500}
 .ld-grid input,.ld-grid select{height:34px;font-size:13px}
-.lead-lost-info{font-size:12.5px;color:var(--red);background:rgba(194,65,58,.08);border-radius:8px;padding:8px 10px}
+.lead-lost-info{font-size:12.5px;color:var(--red);background:var(--red-d);border-radius:8px;padding:8px 10px}
 
 /* Kişi kartı: hızlı aksiyonlar + zaman çizelgesi */
 #leadDrawerTitle{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
@@ -150,7 +152,7 @@
 .tl-item{display:grid;grid-template-columns:30px minmax(0,1fr);gap:10px;padding:9px 0;border-bottom:1px solid var(--border)}
 .tl-item:last-child{border-bottom:0}
 .tl-ic{width:30px;height:30px;border-radius:50%;background:var(--s2);display:grid;place-items:center;font-size:14px}
-.tl-item.call.good .tl-ic{background:var(--primary-dim)}
+.tl-item.call.good .tl-ic{background:var(--green-d)}
 .tl-item.whatsapp.in .tl-ic{background:var(--blue-d)}
 .tl-item.task.done{opacity:.6}
 .tl-title{font-size:13px;color:var(--tx);font-weight:500;display:flex;align-items:center;gap:6px;flex-wrap:wrap}
@@ -212,7 +214,7 @@
 .fu-subtab.active .fu-subtab-count{background:#fff;color:var(--primary);border-color:transparent}
 .chip-refresh{border-radius:9px;background:var(--s1)}
 /* araç çubuğu düğmeleri: ghost */
-.btn-upload,.btn-secondary,.btn-export,.btn-filter-clear,.ch-toolbar .btn-secondary,.btn-delete-old,.adm-mini-btn{background:var(--s1);border:1px solid var(--border);border-radius:9px;color:var(--tx);font-weight:500;font-size:13px;padding:8px 14px;height:36px;line-height:1}
+.btn-upload,.btn-secondary,.btn-export,.btn-filter-clear,.ch-toolbar .btn-secondary,.btn-delete-old,.adm-mini-btn{background:var(--s1);border:1px solid #D8D5D2;border-radius:9px;color:var(--tx);font-weight:500;font-size:13px;padding:8px 14px;height:36px;line-height:1}
 .btn-upload:hover,.btn-secondary:hover,.btn-export:hover,.btn-filter-clear:hover{background:var(--s2);border-color:var(--border-a);color:var(--tx)}
 .btn-filter{border-radius:9px;height:36px;padding:0 14px;font-weight:600}
 .btn-delete-old{color:var(--red)}
@@ -229,7 +231,7 @@
 .tbl-cost,.tbl-phone{font-family:var(--font);font-variant-numeric:tabular-nums}
 .status-tag{border-radius:999px;padding:3px 9px;font-size:11px;letter-spacing:.02em;text-transform:none}
 /* kartlar */
-.stat-card,.chart-card,.rp-card,.fu-section,.sp-card,.campaign-panel{border-radius:12px;box-shadow:none}
+.stat-card,.chart-card,.rp-card,.fu-section,.sp-card,.campaign-panel{border-radius:14px;box-shadow:none}
 .stat-card{padding:16px}
 .stat-card .stat-value,.stat-card b{font-variant-numeric:tabular-nums;letter-spacing:-.02em}
 .chart-card h3,.chart-title{font-size:13px;font-weight:600;letter-spacing:0;text-transform:none;color:var(--tx)}
@@ -239,7 +241,7 @@
 .stats-scroll,.rp-scroll{padding:18px 24px 24px}
 .welcome-screen h2,.welcome-title{font-weight:700;letter-spacing:-.02em}
 /* Toplu Arama ayar paneli: beyaz kart */
-.campaign-toolbar{margin:0 24px 10px;background:var(--s1);border:1px solid var(--border);border-radius:12px;padding:14px 16px}
+.campaign-toolbar{margin:0 24px 10px;background:var(--s1);border:1px solid var(--border);border-radius:14px;padding:14px 16px}
 .campaign-toolbar-row{border-bottom:none}
 .progress-fill{background:var(--primary)}
 /* WhatsApp gelen kutusu */

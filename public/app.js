@@ -1513,9 +1513,9 @@ function renderStats(d) {
   }
 
   const labels30      = d.dailyCalls.map(x => x.date.slice(5));
-  const tickColor     = '#4A5068';
-  const gridColor     = 'rgba(255,255,255,0.04)';
-  const legendColor   = '#8B92A9';
+  const tickColor     = '#6B7069';
+  const gridColor     = 'rgba(27,31,28,0.06)';
+  const legendColor   = '#6B7069';
   const baseScales    = {
     x: { ticks: { color: tickColor, maxTicksLimit: 10, font: { size: 11 } }, grid: { color: gridColor } },
     y: { ticks: { color: tickColor, font: { size: 11 } }, grid: { color: gridColor }, beginAtZero: true },
@@ -1528,8 +1528,8 @@ function renderStats(d) {
     datasets: [{
       label: 'Arama',
       data: d.dailyCalls.map(x => x.count),
-      backgroundColor: 'rgba(0,200,150,0.25)',
-      borderColor: '#00C896',
+      backgroundColor: 'rgba(196,18,48,0.16)',
+      borderColor: '#C41230',
       borderWidth: 1,
       borderRadius: 3,
     }],
@@ -1542,13 +1542,13 @@ function renderStats(d) {
       datasets: [{
         label: 'Dönüşüm %',
         data: d.randevuTrend.map(x => x.rate),
-        borderColor: '#FF9F40',
-        backgroundColor: 'rgba(255,159,64,0.12)',
+        borderColor: '#B45309',
+        backgroundColor: 'rgba(180,83,9,0.12)',
         borderWidth: 2,
         tension: 0.3,
         fill: true,
         pointRadius: 2,
-        pointBackgroundColor: '#FF9F40',
+        pointBackgroundColor: '#B45309',
       }],
     }, {
       ...baseOpts,
@@ -1567,13 +1567,13 @@ function renderStats(d) {
       datasets: [{
         label: 'Maliyet ($)',
         data: d.costTrend.map(x => x.cost),
-        borderColor: '#b464ff',
-        backgroundColor: 'rgba(180,100,255,0.10)',
+        borderColor: '#6D4BC3',
+        backgroundColor: 'rgba(109,75,195,0.10)',
         borderWidth: 2,
         tension: 0.3,
         fill: true,
         pointRadius: 2,
-        pointBackgroundColor: '#b464ff',
+        pointBackgroundColor: '#6D4BC3',
       }],
     }, {
       ...baseOpts,
@@ -1597,8 +1597,8 @@ function renderStats(d) {
     datasets: [{
       label: 'Müşteri',
       data: (d.ilgiDistribution || []).map(x => x.count),
-      backgroundColor: ['rgba(0,200,150,0.8)','rgba(74,158,255,0.7)','rgba(255,208,96,0.65)','rgba(74,80,104,0.6)'],
-      borderColor:     ['#00C896','#4A9EFF','#FFD060','#4A5068'],
+      backgroundColor: ['rgba(10,92,65,0.7)','rgba(29,78,216,0.55)','rgba(217,165,20,0.6)','rgba(107,112,105,0.45)'],
+      borderColor:     ['#0A5C41','#1D4ED8','#D9A514','#6B7069'],
       borderWidth: 1,
       borderRadius: 4,
     }],
@@ -1609,8 +1609,8 @@ function renderStats(d) {
     datasets: [{
       label: 'Ret',
       data: (d.retNedeniDistribution || []).map(x => x.count),
-      backgroundColor: 'rgba(255,83,112,0.55)',
-      borderColor: '#FF5370',
+      backgroundColor: 'rgba(163,38,30,0.5)',
+      borderColor: '#A3261E',
       borderWidth: 1,
       borderRadius: 4,
       borderSkipped: false,
@@ -1632,8 +1632,8 @@ function renderStats(d) {
     datasets: [{
       label: 'Arama',
       data: hours.map(x => x.count),
-      backgroundColor: 'rgba(74,158,255,0.4)',
-      borderColor: '#4A9EFF',
+      backgroundColor: 'rgba(29,78,216,0.35)',
+      borderColor: '#1D4ED8',
       borderWidth: 1,
       borderRadius: 3,
     }],
@@ -1648,8 +1648,8 @@ function renderStats(d) {
 
   // Arama durumu dağılımı
   const statusColors = {
-    'completed': '#00C896', 'no-answer': '#FF9F40', 'busy': '#FFD060',
-    'failed': '#FF5370', 'in-progress': '#4A9EFF',
+    'completed': '#0A5C41', 'no-answer': '#B45309', 'busy': '#D9A514',
+    'failed': '#A3261E', 'in-progress': '#1D4ED8',
   };
   const statusLabels = {
     'completed': 'Tamamlandı', 'no-answer': 'Cevapsız', 'busy': 'Meşgul',
@@ -1660,8 +1660,8 @@ function renderStats(d) {
     labels: sb.map(x => statusLabels[x.status] || x.status),
     datasets: [{
       data: sb.map(x => x.count),
-      backgroundColor: sb.map(x => statusColors[x.status] || '#4A5068'),
-      borderColor: '#12151C',
+      backgroundColor: sb.map(x => statusColors[x.status] || '#6B7069'),
+      borderColor: '#FFFFFF',
       borderWidth: 2,
     }],
   }, {
@@ -4173,13 +4173,13 @@ function renderCampaignDetail(data) {
     '</div>'
   ).join('') + '</div>';
 
-  const ilgiColors = { yüksek: '#00C896', orta: '#4A9EFF', düşük: '#FFD060', yok: '#4A5068' };
+  const ilgiColors = { yüksek: '#0A5C41', orta: '#1D4ED8', düşük: '#D9A514', yok: '#6B7069' };
   const ilgiMax = Math.max(1, ...(s.ilgiDistribution || []).map(x => x.count));
   const ilgiHtml = (s.ilgiDistribution || []).map(x =>
     '<div class="cd-bar-row">' +
       '<span class="cd-bar-label">' + esc(x.seviye) + '</span>' +
       '<div class="cd-bar-track"><div class="cd-bar-fill" style="width:' + (x.count / ilgiMax * 100) +
-        '%;background:' + (ilgiColors[x.seviye] || '#4A5068') + '"></div></div>' +
+        '%;background:' + (ilgiColors[x.seviye] || '#6B7069') + '"></div></div>' +
       '<span class="cd-bar-count">' + x.count + '</span>' +
     '</div>'
   ).join('');
@@ -4193,7 +4193,7 @@ function renderCampaignDetail(data) {
         '<div class="cd-bar-row-stacked">' +
           '<div class="cd-bar-label-full">' + esc(x.neden) + '</div>' +
           '<div class="cd-bar-row">' +
-            '<div class="cd-bar-track"><div class="cd-bar-fill" style="width:' + (x.count / retMax * 100) + '%;background:#FF5370"></div></div>' +
+            '<div class="cd-bar-track"><div class="cd-bar-fill" style="width:' + (x.count / retMax * 100) + '%;background:#A3261E"></div></div>' +
             '<span class="cd-bar-count">' + x.count + '</span>' +
           '</div>' +
         '</div>'
@@ -4227,7 +4227,7 @@ function renderCampaignDetail(data) {
     ? hourlyData.map(h =>
         '<div class="cd-bar-row">' +
           '<span class="cd-bar-label">' + String(h.hour).padStart(2, '0') + ':00</span>' +
-          '<div class="cd-bar-track"><div class="cd-bar-fill" style="width:' + (h.calls / hourlyMax * 100) + '%;background:#4A9EFF"></div></div>' +
+          '<div class="cd-bar-track"><div class="cd-bar-fill" style="width:' + (h.calls / hourlyMax * 100) + '%;background:#1D4ED8"></div></div>' +
           '<span class="cd-bar-count">' + h.calls + (h.randevu ? ' · ' + h.randevu + '📅' : '') + '</span>' +
         '</div>'
       ).join('')
@@ -4238,7 +4238,7 @@ function renderCampaignDetail(data) {
         '<div class="cd-bar-row-stacked">' +
           '<div class="cd-bar-label-full">' + esc(r.region) + '</div>' +
           '<div class="cd-bar-row">' +
-            '<div class="cd-bar-track"><div class="cd-bar-fill" style="width:' + (r.calls / Math.max(1, ...s.regionPerformance.map(x => x.calls)) * 100) + '%;background:#00C896"></div></div>' +
+            '<div class="cd-bar-track"><div class="cd-bar-fill" style="width:' + (r.calls / Math.max(1, ...s.regionPerformance.map(x => x.calls)) * 100) + '%;background:#0A5C41"></div></div>' +
             '<span class="cd-bar-count">' + r.calls + (r.randevu ? ' (%' + r.randevuRate + ')' : '') + '</span>' +
           '</div>' +
         '</div>'
@@ -4250,7 +4250,7 @@ function renderCampaignDetail(data) {
         '<div class="cd-bar-row-stacked">' +
           '<div class="cd-bar-label-full">' + esc(x.tip) + '</div>' +
           '<div class="cd-bar-row">' +
-            '<div class="cd-bar-track"><div class="cd-bar-fill" style="width:' + (x.count / Math.max(1, ...s.mulkTipiDistribution.map(y => y.count)) * 100) + '%;background:#B464FF"></div></div>' +
+            '<div class="cd-bar-track"><div class="cd-bar-fill" style="width:' + (x.count / Math.max(1, ...s.mulkTipiDistribution.map(y => y.count)) * 100) + '%;background:#6D4BC3"></div></div>' +
             '<span class="cd-bar-count">' + x.count + '</span>' +
           '</div>' +
         '</div>'

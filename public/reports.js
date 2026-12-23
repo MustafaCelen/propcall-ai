@@ -2,7 +2,7 @@
 // app.js'in $/esc/toast/switchTab'ını kullanır; today.js'ten sonra yüklenir.
 (function () {
   const STAGES = ['NEW', 'CONTACTED', 'MEETING', 'AGREEMENT', 'WON', 'LOST'];
-  const STAGE_COLOR = { NEW: 'var(--blue)', CONTACTED: 'var(--orange)', MEETING: '#7c5cbf', AGREEMENT: 'var(--primary)', WON: 'var(--primary)', LOST: 'var(--red)' };
+  const STAGE_COLOR = { NEW: 'var(--blue)', CONTACTED: 'var(--orange)', MEETING: '#7c5cbf', AGREEMENT: 'var(--green)', WON: 'var(--green)', LOST: 'var(--red)' };
   const funnelState = { days: 30, userId: null, userName: null };
 
   async function api(url) {
