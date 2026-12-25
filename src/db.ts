@@ -51,8 +51,8 @@ export async function initDb(): Promise<void> {
       elevenlabs_api_key_enc TEXT,
       anthropic_api_key_enc  TEXT,
       max_concurrent_calls   INT NOT NULL DEFAULT 3,
-      calling_hours_start    INT,  -- 0-23, NULL = sınır yok
-      calling_hours_end      INT,  -- 0-23, NULL = sınır yok
+      calling_hours_start    INT DEFAULT 10,  -- 0-23, NULL = sınır yok; yeni hesap 10-20 (Mustafa, 2026-12-25)
+      calling_hours_end      INT DEFAULT 20,  -- 0-23, NULL = sınır yok
       elevenlabs_cost_per_1k NUMERIC,  -- $/1000 karakter, NULL = kullanıcı henüz girmedi
       balance_try            NUMERIC NOT NULL DEFAULT 0,  -- jeton bakiyesi (TL) — 1 jeton = 1 TL
       last_login_at          TIMESTAMPTZ,
@@ -65,6 +65,8 @@ export async function initDb(): Promise<void> {
     ALTER TABLE users ADD COLUMN IF NOT EXISTS morning_summary_sent_on DATE;    -- aynı gün ikinci gönderimi engeller
     ALTER TABLE users ADD COLUMN IF NOT EXISTS calling_hours_start INT;
     ALTER TABLE users ADD COLUMN IF NOT EXISTS calling_hours_end   INT;
+    ALTER TABLE users ALTER COLUMN calling_hours_start SET DEFAULT 10;  -- yeni hesaplar 10:00-20:00 ile başlar (2026-12-25); mevcut NULL'lar aynı gün elle 10/20 yapıldı
+    ALTER TABLE users ALTER COLUMN calling_hours_end   SET DEFAULT 20;
     ALTER TABLE users ADD COLUMN IF NOT EXISTS elevenlabs_cost_per_1k NUMERIC;
     ALTER TABLE users ADD COLUMN IF NOT EXISTS vapi_public_key TEXT;
     ALTER TABLE users ADD COLUMN IF NOT EXISTS balance_try NUMERIC NOT NULL DEFAULT 0;
