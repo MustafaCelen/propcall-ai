@@ -50,7 +50,7 @@ ${COMPANY_INFO_BLOCK}
 
 [Task & Goals]
 
-1. AÇILIŞ (müşteri "Alo", "Efendim", "Buyrun" dedikten SONRA):
+1. AÇILIŞ (telefon açılır açılmaz SEN konuşursun, müşterinin "Alo" demesini bekleme):
 "Merhaba, Keller Williams Platin Karma emlak ofisinden arıyorum. Müsait misiniz?"
 <Yanıtı bekle>
 
@@ -217,8 +217,9 @@ export async function deleteScenario(userId: string, id: string): Promise<boolea
 // Yeni danışman hesabı oluşturulduğunda çağrılır — boş bir "Senaryolar" ekranıyla
 // başlamak yerine hemen kullanılabilir bir varsayılan script sağlar.
 export async function seedDefaultScenario(userId: string): Promise<Scenario> {
-  // Varsayılan şablonun açılışı "müşteri Alo dedikten SONRA" kurgulu — Vapi tarafında
-  // da önce müşteriyi bekle (bkz. opening.ts resolveWaitForGreeting).
-  const s = await createScenario(userId, DEFAULT_SCENARIO_NAME, DEFAULT_SCENARIO_TEMPLATE);
-  return (await updateScenario(userId, s.id, s.name, s.systemPrompt, undefined, undefined, undefined, true)) || s;
+  // Standart (2026-12-28, Mustafa): telefon açılır açılmaz ASİSTAN konuşur —
+  // waitForGreeting kapalı kalır (bkz. opening.ts resolveWaitForGreeting). Eskiden
+  // "önce müşteri Alo desin" diye açılıyordu; 2-3 sn gecikmeli açılışa ve ortam
+  // sesinde hiç başlamayan aramalara yol açtığı için kaldırıldı.
+  return createScenario(userId, DEFAULT_SCENARIO_NAME, DEFAULT_SCENARIO_TEMPLATE);
 }
