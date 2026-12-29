@@ -53,6 +53,8 @@ async function gql<T = any>(op: OpName, variables: Record<string, unknown>, toke
   const json = await res.json() as { data?: T; errors?: Array<{ message: string; extensions?: { category?: string } }> };
   if (json.errors?.length) {
     const msg = json.errors.map(e => e.message).join('; ');
+    // Teşhis için (2026-12-29: Karat'ta OTP SMS'i geldiği hâlde ekran ilerlemiyordu). Jeton/kişisel veri yok.
+    console.warn(`[krb/fizbot] ${op} errors:`, JSON.stringify(json.errors).slice(0, 600));
     if (/unauthenticated|unauthorized|token/i.test(msg)) throw new FizbotError('Fizbot oturumu geçersiz — yeniden bağlanın', 'token_expired');
     throw new FizbotError(`Fizbot ${op}: ${msg}`, 'remote');
   }
@@ -71,7 +73,9 @@ export function normalizeTrPhone(raw: string): string {
 
 export async function requestOtp(phone: string, channel: 'SMS' | 'WHATSAPP'): Promise<string> {
   const data = await gql<{ forgotPasswordOTP: { status: string; message: string } }>('RETRIEVE_ONE_TIME_PASSWORD', { channel, cell_phone: phone }, null);
-  return data.forgotPasswordOTP?.status || 'SENT';
+  const r = data?.forgotPasswordOTP;
+  console.log(`[krb/fizbot] OTP ${channel} → status=${r?.status ?? '?'} message=${JSON.stringify(r?.message ?? '')}`);
+  return r?.status || 'SENT';
 }
 
 interface LoginResult { access_token: string; refresh_token?: string; expires_in?: number; user?: { id?: string; full_name?: string } }
