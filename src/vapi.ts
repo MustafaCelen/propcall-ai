@@ -1,6 +1,7 @@
 // PropCall AI - Vapi API entegrasyonu — her danışman kendi Vapi hesabıyla çalışır,
 // bu yüzden her fonksiyon kimlik bilgilerini (apiKey/assistantId) açıkça parametre alır.
 
+import { END_CALL_PHRASES } from './endCallPhrases';
 import { CustomerInfo, ScenarioVoiceModel, ScenarioVoiceTuning, DEFAULT_VOICE_TUNING } from './types';
 import { customerSpokenName } from './opening';
 import { ResolvedVapiCredentials } from './users';
@@ -598,11 +599,7 @@ export async function createDefaultAssistant(apiKey: string, name: string): Prom
     backgroundSound: 'office',
     backgroundDenoisingEnabled: false,
     endCallFunctionEnabled: true,
-    endCallPhrases: [
-      'güle güle', 'hoşça kal', 'hoşça kalın', 'hoşçakal', 'iyi günler', 'iyi akşamlar',
-      'iyi çalışmalar', 'kapatıyorum', 'görüşmek üzere', 'teşekkürler iyi günler',
-      'iyi geceler', 'bay bay', 'kapatın lütfen', 'tamam kapatalım', 'tamam görüşürüz',
-    ],
+    endCallPhrases: [...END_CALL_PHRASES],
     stopSpeakingPlan: { numWords: 4, voiceSeconds: 0.5 },
     startSpeakingPlan: {
       waitSeconds: 0.2,

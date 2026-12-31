@@ -57,6 +57,7 @@ import {
   connectPersonalWhatsapp, getPersonalStatus, disconnectPersonalWhatsapp, reconnectAllPersonalSessions,
 } from './whatsappPersonal';
 import { getAllScenarios, getScenario, createScenario, updateScenario, deleteScenario, seedDefaultScenario } from './scenarios';
+import { findEndCallPhrasesInPrompt, describeEndCallPhraseHits } from './endCallPhrases';
 import { findUnsupportedVariables } from './templateVariables';
 import { parseOpeningVariants, pickOpeningVariant, buildCallPrompt, nameVariableValues, resolveWaitForGreeting, computeOpeningStats, GOLDEN_OPENING_TEXT, customerSpokenName } from './opening';
 import {
@@ -2517,6 +2518,9 @@ app.post('/api/scenarios', requireUserAuth, async (req: Request, res) => {
     }
     const ov = openingVariants === undefined ? undefined : parseOpeningVariants(openingVariants);
     if (ov && !ov.ok) return res.status(400).json({ success: false, error: ov.error });
+    // Açılışta/ara replikte endCallPhrases → Vapi aramayı anında kapatır (Kaan Alsit 2026-12-30). Kaydı engelle.
+    const ecp = findEndCallPhrasesInPrompt(systemPrompt, ov?.ok ? ov.variants : undefined);
+    if (ecp.length) return res.status(400).json({ success: false, error: describeEndCallPhraseHits(ecp) });
     const created = await createScenario(req.userId!, name, systemPrompt, vm || undefined, ov?.variants,
       { useCustomerName: useCustomerName === true, useAgentName: useAgentName === true }, vt || undefined);
     const data = waitForGreeting === true
@@ -2542,6 +2546,8 @@ app.put('/api/scenarios/:id', requireUserAuth, async (req: Request, res) => {
     }
     const ov = openingVariants === undefined ? undefined : parseOpeningVariants(openingVariants);
     if (ov && !ov.ok) return res.status(400).json({ success: false, error: ov.error });
+    const ecp = findEndCallPhrasesInPrompt(systemPrompt || '', ov?.ok ? ov.variants : undefined);
+    if (ecp.length) return res.status(400).json({ success: false, error: describeEndCallPhraseHits(ecp) });
     // İsim bayrakları: alan gönderilmemişse dokunma (eski istemciler), gönderildiyse boolean'a indir.
     const nameFlags = (useCustomerName === undefined && useAgentName === undefined) ? undefined
       : { useCustomerName: useCustomerName === true, useAgentName: useAgentName === true };
